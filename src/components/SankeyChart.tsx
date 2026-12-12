@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { sankey, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from 'd3-sankey';
+import type { FlowGroup, FlowLink, FlowNode } from '../lib/flows';
+import { HUB_ID } from '../lib/flows';
+import { fmtMoney, fmtMoneyExact, fmtPct } from '../lib/format';
+
+type N = SankeyNode<FlowNode, FlowLink>;
+type L = SankeyLink<FlowNode, FlowLink>;
+
+interface Props {
+  nodes: FlowNode[];
+  links: FlowLink[];
+  income: number;
+  onNodeClick?: (categoryId: string) => void;
+}
+
+interface Tip {
+  x: number;
+  y: number;
+  value: number;
+  title: string;
+  detail: string;
+  group: FlowGroup;
+}
+
+const LABEL_GUTTER = 170;
+const TOP = 30;
+
+export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(900);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(640, Math.floor(entry.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const rightCount = nodes.filter((n) => n.group !== 'income' && n.group !== 'shortfall' && n.group !== 'hub').length;
+  const leftCount = nodes.length - rightCount - 1;
+  const height = Math.max(340, Math.max(rightCount, leftCount) * 46 + TOP + 10);
+
+  const layout = useMemo(() => {
+    if (!nodes.length) return null;
+    const gen = sankey<FlowNode, FlowLink>()
+      .nodeId((d) => d.id)
+      .nodeWidth(12)
+      .nodePadding(30)
+      .nodeSort(null)
+      .extent([
+        [LABEL_GUTTER, TOP],
+        [width - LABEL_GUTTER, height - 10],
+      ]);
+    return gen({ nodes: nodes.map((n) => ({ ...n })), links: links.map((l) => ({ ...l })) });
+  }, [nodes, links, width, height]);
+
+  if (!layout) return null;
+  const path = sankeyLinkHorizontal<FlowNode, FlowLink>();
+  const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
+
+  const showTip = (e: React.PointerEvent | React.FocusEvent, t: Omit<Tip, 'x' | 'y'>) => {
+    const box = wrapRef.current!.getBoundingClientRect();
+    let x: number;
+    let y: number;
+    if ('clientX' in e) {
+      x = e.clientX - box.left;
+      y = e.clientY - box.top;
+    } else {
+      const r = (e.target as Element).getBoundingClientRect();
+      x = r.left + r.width / 2 - box.left;
+      y = r.top - box.top;
+    }
+    setTip({ ...t, x, y });
+  };
+  const hideTip = () => {
+    setTip(null);
+    setHover(null);
+  };
+
+  const nodeTip = (n: N): Omit<Tip, 'x' | 'y'> => ({
+    value: n.value ?? 0,
+    title: n.name,
+    detail: n.id === HUB_ID ? 'Total inflow' : `${pctOfIncome(n.value ?? 0)} of income`,
+    group: n.group,
+  });
+
+  return (
+    <div className="sankey-wrap" ref={wrapRef} onPointerLeave={hideTip}>
+      <svg width={width} height={height} role="img" aria-label="Sankey diagram of income flowing into spending categories and savings">
+        <g className="links">
+          {layout.links.map((l: L) => {
+            const s = l.source as N;
+            const t = l.target as N;
+            const key = `${s.id}->${t.id}`;
+            const dim = hover !== null && hover !== key && s.id !== hover && t.id !== hover;
+            return (
+              <path
+                key={key}
+                d={path(l) ?? undefined}
+                className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}`}
+                strokeWidth={Math.max(1.5, l.width ?? 1)}
+                onPointerMove={(e) => {
+                  setHover(key);
+                  showTip(e, { value: l.value, title: `${s.name} → ${t.name}`, detail: `${pctOfIncome(l.value)} of income`, group: l.group });
+                }}
+              />
+            );
+          })}
+        </g>
+        <g className="nodes">
+          {layout.nodes.map((n) => {
+            const x0 = n.x0 ?? 0;
+            const x1 = n.x1 ?? 0;
+            const y0 = n.y0 ?? 0;
+            const y1 = n.y1 ?? 0;
+            const isHub = n.id === HUB_ID;
+            const isLeft = !isHub && x0 < width / 2;
+            const clickable = !!n.categoryId && !!onNodeClick;
+            const cy = (y0 + y1) / 2;
+            const labelX = isLeft ? x0 - 8 : x1 + 8;
+            return (
+              <g
+                key={n.id}
+                className={`node g-${n.group}${clickable ? ' clickable' : ''}`}
+                tabIndex={0}
+                role={clickable ? 'button' : undefined}
+                aria-label={`${n.name}: ${fmtMoney(n.value ?? 0)}`}
+                onPointerMove={(e) => {
+                  setHover(n.id);
+                  showTip(e, nodeTip(n));
+                }}
+                onFocus={(e) => {
+                  setHover(n.id);
+                  showTip(e, nodeTip(n));
+                }}
+                onBlur={hideTip}
+                onClick={() => clickable && onNodeClick!(n.categoryId!)}
+                onKeyDown={(e) => {
+                  if (clickable && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onNodeClick!(n.categoryId!);
+                  }
+                }}
+              >
+                {/* Generous invisible hit target around the node bar */}
+                <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
+                <rect className="bar" x={x0} y={y0} width={x1 - x0} height={Math.max(2, y1 - y0)} rx={2} />
+                {isHub ? (
+                  <text x={(x0 + x1) / 2} y={y0 - 10} textAnchor="middle" className="label">
+                    <tspan className="name">{n.name}</tspan>
+                    <tspan className="value" dx={6}>
+                      {fmtMoney(n.value ?? 0)}
+                    </tspan>
+                  </text>
+                ) : (
+                  <text x={labelX} y={cy} textAnchor={isLeft ? 'end' : 'start'} className="label">
+                    <tspan className="name" x={labelX} dy="-0.2em">
+                      {n.name}
+                    </tspan>
+                    <tspan className="value" x={labelX} dy="1.25em">
+                      {fmtMoney(n.value ?? 0)} · {pctOfIncome(n.value ?? 0)}
+                    </tspan>
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+      {tip && (
+        <div
+          className="tooltip"
+          style={{ left: Math.min(tip.x + 14, width - 230), top: Math.max(0, tip.y - 12) }}
+          role="status"
+        >
+          <div className="tip-value">
+            <span className={`tip-key g-${tip.group}`} aria-hidden />
+            {fmtMoneyExact(tip.value)}
+          </div>
+          <div className="tip-title">{tip.title}</div>
+          <div className="tip-detail">{tip.detail}</div>
+        </div>
+      )}
+    </div>
+  );
+}
