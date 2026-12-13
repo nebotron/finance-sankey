@@ -370,19 +370,25 @@ describe('monthlySeries with nested categories', () => {
 });
 
 describe('averageMonthlyExpenses', () => {
-  it('averages expenses over the last 12 months of data', async () => {
+  it('averages the Expenses category over the last 12 months of data', async () => {
     const { averageMonthlyExpenses } = await import('./flows');
     const categories = [
-      { id: 'food', name: 'Food', kind: 'expense' },
+      { id: 'expenses', name: 'Expenses', kind: 'expense' },
+      { id: 'food', name: 'Food', kind: 'expense', parentId: 'expenses' },
+      { id: 'taxes', name: 'Taxes', kind: 'expense' },
       { id: 'pay', name: 'Pay', kind: 'income' },
     ] as never[];
     const txs = [
       { id: 'old', date: '2024-12-15', amount: -9999 },
       ...Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, date: `2025-${String(i + 1).padStart(2, '0')}-10`, amount: -1000 })),
+      { id: 'tax', date: '2025-04-15', amount: -12000 },
       { id: 'p', date: '2025-06-01', amount: 5000 },
     ] as never[];
     const cats = new Map<string, never>(
-      (txs as { id: string; amount: number }[]).map((t) => [t.id, { categoryId: t.amount > 0 ? 'pay' : 'food' } as never]),
+      (txs as { id: string; amount: number }[]).map((t) => [
+        t.id,
+        { categoryId: t.amount > 0 ? 'pay' : t.id === 'tax' ? 'taxes' : 'food' } as never,
+      ]),
     );
     expect(averageMonthlyExpenses(txs, cats, categories)).toEqual({ monthly: 1000, months: 12 });
     expect(averageMonthlyExpenses([], cats, categories)).toBeNull();

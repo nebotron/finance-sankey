@@ -218,7 +218,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               Every month of every simulated retirement, in today's dollars. Withdrawals are set once a year, so each year contributes 12 equal
               months.{' '}
               {expenses && expenses.monthly > 0
-                ? `Current expenses is your average monthly spending over the last ${expenses.months === 1 ? 'month' : `${expenses.months} months`} of imported transactions.`
+                ? `Current expenses is the monthly average of your “Expenses” category over the last ${expenses.months === 1 ? 'month' : `${expenses.months} months`} of imported transactions.`
                 : 'Import transactions to compare against your current monthly expenses.'}
             </p>
           </section>
