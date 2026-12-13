@@ -399,6 +399,18 @@ button:disabled {
   border-bottom-width: 2px;
 }
 .table .num { text-align: right; }
+.sort-btn {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+}
+.sort-btn:hover, .sort-btn.active { color: var(--text-primary); }
+.sort-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+.sort-arrow { font-size: 9px; min-width: 9px; }
 .table .group-row th {
   background: var(--surface-2);
   font-size: 12px;

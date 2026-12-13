@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { AppState, Rule, RuleDirection } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { ruleMatches } from '../lib/categorize';
 import { defaultRules, uid } from '../lib/defaults';
 import { CategorySelect } from './CategorySelect';
+import { usePersistentState } from '../lib/persist';
 import type { TxFilter } from './TransactionsView';
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export function RulesView({ state, categorized, update, onShowTransactions }: Props) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistentState('rules-search', '');
   const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
 
   // "Applied" = transactions where this rule is the winning (first) match.

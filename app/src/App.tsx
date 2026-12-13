@@ -4,7 +4,8 @@ import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
 import { Dashboard } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
-import { TransactionsView, type TxFilter } from './components/TransactionsView';
+import { TransactionsView, UNCAT_FILTER, type TxFilter } from './components/TransactionsView';
+import { usePersistentState } from './lib/persist';
 import { RulesView } from './components/RulesView';
 import { SettingsView } from './components/SettingsView';
 
@@ -19,6 +20,22 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'settings', label: 'Data & categories' },
 ];
 
+const EMPTY_FILTER: TxFilter = { search: '', categoryId: '', accountId: '' };
+
+const optStr = (v: unknown) => v === undefined || typeof v === 'string';
+function isTxFilter(v: unknown): v is TxFilter {
+  if (!v || typeof v !== 'object') return false;
+  const f = v as Record<string, unknown>;
+  return (
+    typeof f.search === 'string' &&
+    typeof f.categoryId === 'string' &&
+    typeof f.accountId === 'string' &&
+    optStr(f.from) &&
+    optStr(f.to) &&
+    optStr(f.importId)
+  );
+}
+
 function initialTab(): Tab {
   const h = window.location.hash.slice(1) as Tab;
   return TABS.some((t) => t.id === h) ? h : 'dashboard';
@@ -27,7 +44,7 @@ function initialTab(): Tab {
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [tab, setTabState] = useState<Tab>(initialTab);
-  const [txFilter, setTxFilter] = useState<TxFilter>({ search: '', categoryId: '', accountId: '' });
+  const [txFilter, setTxFilter] = usePersistentState<TxFilter>('tx-filter', EMPTY_FILTER, isTxFilter);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The state as last loaded or saved; used to skip redundant writes. */
@@ -74,6 +91,24 @@ export default function App() {
     flush();
   }, [state]);
 
+  // A restored filter can point at an account, category or import that has since been
+  // deleted; drop those parts rather than showing an inexplicably empty list.
+  useEffect(() => {
+    if (!state) return;
+    const f = txFilter;
+    const badAccount = f.accountId && !state.accounts.some((a) => a.id === f.accountId);
+    const badCategory = f.categoryId && f.categoryId !== UNCAT_FILTER && !state.categories.some((c) => c.id === f.categoryId);
+    const badImport = f.importId && !state.imports.some((r) => r.id === f.importId);
+    if (badAccount || badCategory || badImport) {
+      setTxFilter({
+        ...f,
+        accountId: badAccount ? '' : f.accountId,
+        categoryId: badCategory ? '' : f.categoryId,
+        importId: badImport ? undefined : f.importId,
+      });
+    }
+  }, [state?.accounts, state?.categories, state?.imports, txFilter]);
+
   useEffect(() => {
     const onHash = () => setTabState(initialTab());
     window.addEventListener('hashchange', onHash);
@@ -96,7 +131,7 @@ export default function App() {
 
   const showTransactions = useCallback(
     (f: Partial<TxFilter>) => {
-      setTxFilter({ search: '', categoryId: '', accountId: '', ...f });
+      setTxFilter({ ...EMPTY_FILTER, ...f });
       setTab('transactions');
     },
     [setTab],

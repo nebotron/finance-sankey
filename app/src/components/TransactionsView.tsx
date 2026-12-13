@@ -6,6 +6,7 @@ import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect } from './CategorySelect';
 import { suggestPattern } from '../lib/suggest';
+import { usePersistentState } from '../lib/persist';
 
 export interface TxFilter {
   search: string;
@@ -30,11 +31,33 @@ interface Props {
 
 const PAGE = 300;
 
+type SortKey = 'date' | 'description' | 'account' | 'amount' | 'category';
+interface Sort {
+  key: SortKey;
+  dir: 'asc' | 'desc';
+}
+const DEFAULT_SORT: Sort = { key: 'date', dir: 'desc' };
+const SORT_KEYS: SortKey[] = ['date', 'description', 'account', 'amount', 'category'];
+const isSort = (v: unknown): v is Sort =>
+  !!v &&
+  typeof v === 'object' &&
+  SORT_KEYS.includes((v as Sort).key) &&
+  ((v as Sort).dir === 'asc' || (v as Sort).dir === 'desc');
+
+const COLUMNS: { key: SortKey; label: string; num?: boolean }[] = [
+  { key: 'date', label: 'Date' },
+  { key: 'description', label: 'Description' },
+  { key: 'account', label: 'Account' },
+  { key: 'amount', label: 'Amount', num: true },
+  { key: 'category', label: 'Category' },
+];
+
 export function TransactionsView({ state, categorized, update, filter, setFilter }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
   const [flash, setFlash] = useState<string | null>(null);
+  const [sort, setSort] = usePersistentState<Sort>('tx-sort', DEFAULT_SORT, isSort);
   const retagRef = useRef<HTMLDivElement>(null);
 
   /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */
@@ -73,9 +96,29 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
       if (filter.categoryId === UNCAT_FILTER) return c === UNCAT_EXPENSE || c === UNCAT_INCOME;
       return c === filter.categoryId;
     });
-    out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const text = (t: Transaction): string => {
+      if (sort.key === 'description') return t.description;
+      if (sort.key === 'account') return accounts.get(t.accountId)?.name ?? '';
+      if (sort.key === 'category') return categories.get(categorized.get(t.id)?.categoryId ?? '')?.name ?? '';
+      return t.date;
+    };
+    const sign = sort.dir === 'asc' ? 1 : -1;
+    const byDate = (a: Transaction, b: Transaction) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    const primary =
+      sort.key === 'amount'
+        ? (a: Transaction, b: Transaction) => a.amount - b.amount
+        : sort.key === 'date'
+          ? byDate
+          : (a: Transaction, b: Transaction) => text(a).localeCompare(text(b), undefined, { sensitivity: 'base', numeric: true });
+    // Ties fall back to newest first so equal rows keep a stable, sensible order.
+    out.sort((a, b) => sign * primary(a, b) || -byDate(a, b));
     return out;
-  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to]);
+  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to, sort, accounts, categories]);
+
+  const toggleSort = (key: SortKey) =>
+    setSort((s) =>
+      s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'date' || key === 'amount' ? 'desc' : 'asc' },
+    );
 
   const ruleMatches = useMemo(
     () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
@@ -189,11 +232,23 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
         <table className="table tx-table">
           <thead>
             <tr>
-              <th>Date</th>
-              <th>Description</th>
-              <th>Account</th>
-              <th className="num">Amount</th>
-              <th>Category</th>
+              {COLUMNS.map((col) => {
+                const active = sort.key === col.key;
+                return (
+                  <th
+                    key={col.key}
+                    className={col.num ? 'num' : undefined}
+                    aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  >
+                    <button className={active ? 'sort-btn active' : 'sort-btn'} onClick={() => toggleSort(col.key)}>
+                      {col.label}
+                      <span className="sort-arrow" aria-hidden>
+                        {active ? (sort.dir === 'asc' ? '▲' : '▼') : ''}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>

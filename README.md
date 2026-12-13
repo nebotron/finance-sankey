@@ -11,6 +11,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 - **Substring rules**: search the Transactions tab for text like `trader joe`, pick a category, and click *Create rule*: every match is re-tagged at once. Rules are ordered (first match wins) and can be limited to an account, an account type, or money in/out. Every category comes from rules, with no one-off manual tagging. On any transaction, click *no rule · add* (or the rule it matched) to start a rule pre-filled from its description.
 - **Categories** are editable. Excluded categories (card payments, transfers between your own accounts, buying/selling investments) are left out of the diagram so money isn't counted twice.
 - **Import history**: when each file was imported, into which account, the dates it covered, and how many rows were added, skipped as duplicates, or ignored. View or undo any single import.
+- **Remembered view options**: filters, search text, sort order and the Overview date range and accounts are kept in the browser's localStorage, so they survive a refresh.
 - **Sample data** to try it out without your own files.
 
 ## Tips
