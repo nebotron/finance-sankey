@@ -581,3 +581,5 @@ button:disabled {
 .m-hits rect:focus-visible { stroke: var(--accent); stroke-width: 2; }
 .monthly .card-head { flex-wrap: nowrap; align-items: flex-start; }
 .monthly .card-head > div:first-child { min-width: 0; }
+.history-table .actions span + .link-btn { margin-left: 12px; }
+.history-table .account-select { font-size: 13px; padding: 4px 6px; max-width: 180px; }
