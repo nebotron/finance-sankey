@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { benchmarkStrategies, evaluatePlan, optimizeStrategy, withdrawalFraction } from './retirement';
+import { averageRealReturn, benchmarkStrategies, evaluatePlan, vanguardGlide, vanguardStrategy, withdrawalFraction } from './retirement';
 
 describe('withdrawalFraction', () => {
   it('spends 1/n at zero rate and everything in the last year', () => {
@@ -8,23 +8,34 @@ describe('withdrawalFraction', () => {
   });
 });
 
-describe('retirement plan', () => {
-  const inputs = { initial: 1_000_000, years: 30, riskAversion: 4, fee: 0.001, maxChange: 0.1 };
+describe('Vanguard glide path', () => {
+  it('starts at 50% stocks, reaches 30% after seven years, then holds', () => {
+    const g = vanguardGlide(30);
+    expect(g).toHaveLength(30);
+    expect(g[0]).toBeCloseTo(0.5);
+    expect(g[7]).toBeCloseTo(0.3);
+    expect(g[29]).toBeCloseTo(0.3);
+    for (let t = 1; t < g.length; t++) expect(g[t]).toBeLessThanOrEqual(g[t - 1] + 1e-12);
+  });
+});
 
-  it('finds a non-increasing glide path that beats common rules of thumb', () => {
-    const s = optimizeStrategy(inputs);
+describe('retirement plan', () => {
+  const inputs = { initial: 1_000_000, years: 30, fee: 0.0008 };
+
+  it('uses the glide path\'s own average real return as the planning rate', () => {
+    const s = vanguardStrategy(inputs);
+    expect(s.planningRate).toBeCloseTo(averageRealReturn({ glide: s.glide, bondShare: s.bondShare }, inputs.fee));
+    expect(s.planningRate).toBeGreaterThan(0.01);
+    expect(s.planningRate).toBeLessThan(0.06);
     const r = evaluatePlan(s, inputs);
-    expect(s.equityEnd).toBeLessThanOrEqual(s.equityStart);
     expect(r.cohorts).toHaveLength(98);
     expect(r.overall.min).toBeGreaterThan(0);
-    for (const b of benchmarkStrategies(inputs)) {
-      expect(r.certaintyEquivalent).toBeGreaterThanOrEqual(b.result.certaintyEquivalent - 1e-6);
-    }
+    expect(benchmarkStrategies(inputs)).toHaveLength(3);
   });
 
   it('spends the whole portfolio by the horizon, never more', () => {
-    const plan = { initial: 500_000, years: 20, riskAversion: 4, fee: 0, maxChange: 0.05 };
-    const r = evaluatePlan({ equityStart: 0.6, equityEnd: 0.3, curve: 1, planningRate: 0.03, bondShare: 1 }, plan);
+    const plan = { initial: 500_000, years: 20, fee: 0 };
+    const r = evaluatePlan({ glide: vanguardGlide(20), planningRate: 0.03, bondShare: 1 }, plan);
     expect(r.firstYearMonthly * 12).toBeCloseTo(500_000 * withdrawalFraction(0.03, 20));
     for (const c of r.cohorts) {
       expect(c.monthly).toHaveLength(20);
@@ -33,8 +44,8 @@ describe('retirement plan', () => {
   });
 
   it('a 0%-real, all-bills plan with no fees pays a near-constant amount', () => {
-    const plan = { initial: 1_200_000, years: 10, riskAversion: 4, fee: 0, maxChange: 0 };
-    const r = evaluatePlan({ equityStart: 0, equityEnd: 0, curve: 1, planningRate: 0, bondShare: 0 }, plan);
+    const plan = { initial: 1_200_000, years: 10, fee: 0 };
+    const r = evaluatePlan({ glide: Array(10).fill(0), planningRate: 0, bondShare: 0 }, plan);
     expect(r.firstYearMonthly).toBeCloseTo(10_000);
   });
 });

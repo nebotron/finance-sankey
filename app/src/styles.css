@@ -630,22 +630,23 @@ polyline.fan-highlight { fill: none; stroke: var(--text-primary); stroke-width: 
 .tip-row.strong { color: var(--text-primary); font-weight: 600; }
 .tooltip .tip-title { font-weight: 600; margin-bottom: 4px; }
 
-.plan-summary { margin: 4px 0 8px; font-size: 15px; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-.seg-btn { background: none; min-height: 28px; padding: 3px 12px; color: var(--text-secondary); font-weight: 500; }
-.seg-btn.active { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
-.custom-controls {
+/* Stats (retirement summary) */
+.stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px 20px;
-  align-items: end;
-  padding: 12px 14px;
-  margin: 8px 0;
-  background: var(--surface-2);
-  border-radius: 8px;
+  gap: 12px;
 }
-.field.slider strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.field.slider input[type='range'] { width: 100%; accent-color: var(--accent); }
+.stat {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 18px;
+}
+.stat-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.stat-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.stat-sub { font-size: 12px; color: var(--text-secondary); }
+
+.plan-summary { margin: 4px 0 8px; font-size: 15px; }
 .current-row td { font-weight: 600; background: var(--info-bg); }
 details.card summary { cursor: pointer; }
 details.card[open] summary { margin-bottom: 8px; }
