@@ -2,7 +2,7 @@
 
 A private, in-browser budgeting app. Import CSV transaction exports from your credit cards, bank accounts and brokerage, tag them with simple substring rules, and see your cash flow as a Sankey diagram: income sources (salary, stock compensation, investment income…) flowing into taxes, rent, utilities, restaurants and the rest, plus what you saved.
 
-**Your data never leaves your browser.** CSVs are parsed locally and everything is stored in the browser's IndexedDB, so it survives refreshes. There is no server or analytics. Use *Data & categories → Export backup* to keep a copy or move to another browser.
+**Your data never leaves your browser.** CSVs are parsed locally and everything is stored in the browser's IndexedDB, so it survives refreshes. There is no server or analytics. Use *Data & categories → Export everything* to keep a copy or move to another browser.
 
 ## Features
 
@@ -13,6 +13,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 - **Categories** are editable. Excluded categories (card payments, transfers between your own accounts, buying/selling investments) are left out of the diagram so money isn't counted twice.
 - **Import history**: when each file was imported, into which account, the dates it covered, and how many rows were added, skipped as duplicates, or ignored. View any single import, move it to a different account, or remove it. Use *Clear all imported data* (also under *Data & categories*) to wipe all transactions while keeping your rules, categories and accounts.
 - **Remembered view options**: filters, search text, sort order and the Overview date range and accounts are kept in the browser's localStorage, so they survive a refresh.
+- **Export / import** the full app state (accounts, transactions, import history, categories, rules and remembered CSV layouts) as JSON, or just your rules and categories. Importing shows what the file contains first, then either **merges** it (duplicates skipped, your existing rules keep priority, categories matched by name) or **replaces** current data. Malformed entries are skipped and reported; backups from earlier versions still load.
 - **Sample data** to try it out without your own files.
 - **Retirement planner**: enter a starting portfolio and how many years it must last. It optimizes a stock → bond/cash glide path and a performance-based withdrawal rule against every historical start year since 1928 (annual S&P 500, 10-year Treasury, T-bill and CPI data from A. Damodaran, NYU Stern), then shows the distribution of monthly withdrawals in today's dollars, a comparison with common allocations, and every historical retirement. Risk tolerance, income smoothing and fees are adjustable, and the glide path can be customized by hand.
 

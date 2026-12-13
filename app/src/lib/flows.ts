@@ -236,8 +236,24 @@ export function monthlySeries(
   const byMonth = new Map<string, Transaction[]>(months.map((m) => [m, []]));
   for (const tx of txs) byMonth.get(tx.date.slice(0, 7))?.push(tx);
   const kindOf = new Map(categories.map((c) => [c.id, c.kind]));
-  // A parent category's series includes everything nested under it.
-  const ids = target.kind === 'category' ? descendantIds(categories, target.categoryId) : new Set<string>();
+  // A parent category's series includes what is nested under it, matching the
+  // diagram: a child whose net over the whole range goes the "wrong" way is left
+  // out of its parent there, so it (and everything under it) is left out here too.
+  const ids = new Set<string>();
+  if (target.kind === 'category') {
+    const parents = resolveParents(categories);
+    const rolled = new Map(buildFlows(txs, cats, categories).totals.map((t) => [t.category.id, t.total]));
+    for (const id of descendantIds(categories, target.categoryId)) {
+      let ok = true;
+      for (let c: string | undefined = id; c && c !== target.categoryId; c = parents.get(c)) {
+        if ((rolled.get(c) ?? 0) <= 0) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) ids.add(id);
+    }
+  }
   return months.map((month) => {
     const list = byMonth.get(month)!;
     let value: number;

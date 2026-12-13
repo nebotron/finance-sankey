@@ -3,8 +3,8 @@ import type { AccountType, AppState, CategoryKind } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { BUILTIN_CATEGORY_IDS, emptyState, uid } from '../lib/defaults';
-import { normalizeState } from '../lib/storage';
 import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
+import { BackupPanel } from './BackupPanel';
 
 interface Props {
   state: AppState;
@@ -31,27 +31,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
     for (const c of categorized.values()) m.set(c.categoryId, (m.get(c.categoryId) ?? 0) + 1);
     return m;
   }, [categorized]);
-
-  const exportBackup = () => {
-    const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `finance-sankey-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
-
-  const importBackup = async (file: File) => {
-    try {
-      const data = JSON.parse(await file.text());
-      if (!data || !Array.isArray(data.transactions)) throw new Error('Not a Finance Sankey backup file.');
-      if (!confirm(`Replace all current data with this backup (${data.transactions.length} transactions)?`)) return;
-      replaceState(normalizeState(data));
-      setMsg('Backup restored.');
-    } catch (e) {
-      setMsg(`Couldn't restore: ${(e as Error).message}`);
-    }
-  };
 
   const deleteCategory = (id: string) => {
     update((s) => ({
@@ -246,16 +225,12 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         <h2>Your data</h2>
         <p className="muted">
           All data lives in this browser's IndexedDB storage on this device — it is never sent to a server. Clearing site data in your
-          browser deletes it, so export a backup occasionally. Backups also let you move your data to another browser or computer.
+          browser deletes it, so export a backup occasionally. Backups also let you move your data — or just your rules and categories — to another browser or computer.
         </p>
+        <BackupPanel state={state} replaceState={replaceState} onMessage={setMsg} />
+        {msg && <div className="banner info" role="status">{msg}</div>}
+        <h3>Start over</h3>
         <div className="actions-row">
-          <button className="primary" onClick={exportBackup}>
-            Export backup (JSON)
-          </button>
-          <label className="secondary file-btn">
-            Restore backup…
-            <input type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importBackup(e.target.files[0])} />
-          </label>
           <button
             className="secondary danger"
             disabled={state.transactions.length === 0 && state.imports.length === 0}
@@ -285,7 +260,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             Delete all data
           </button>
         </div>
-        {msg && <div className="banner info">{msg}</div>}
         <p className="small muted">
           {state.transactions.length} transactions · {state.rules.length} rules · {state.categories.length} categories
         </p>
