@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '../types';
 import type { Categorized } from '../lib/categorize';
-import { buildFlows } from '../lib/flows';
+import { buildFlows, monthlySeries, seriesTargetFor } from '../lib/flows';
 import { UNCAT_EXPENSE, UNCAT_INCOME } from '../lib/defaults';
 import { RANGE_LABELS, inRange, resolveRange, type RangePreset } from '../lib/format';
-import { SankeyChart } from './SankeyChart';
+import { isStringArray, usePersistentState } from '../lib/persist';
+import { SankeyChart, type SankeySelection } from './SankeyChart';
+import { MonthlyChart } from './MonthlyChart';
 import { UNCAT_FILTER, type TxFilter } from './TransactionsView';
 
 interface Props {
@@ -14,10 +16,16 @@ interface Props {
   onGoImport: () => void;
 }
 
+const isPreset = (v: unknown): v is RangePreset => typeof v === 'string' && Object.hasOwn(RANGE_LABELS, v);
+const isCustom = (v: unknown): v is { from: string; to: string } =>
+  !!v && typeof v === 'object' && typeof (v as { from?: unknown }).from === 'string' && typeof (v as { to?: unknown }).to === 'string';
+
 export function Dashboard({ state, categorized, onShowTransactions, onGoImport }: Props) {
-  const [preset, setPreset] = useState<RangePreset>('all');
-  const [custom, setCustom] = useState({ from: '', to: '' });
-  const [hiddenAccounts, setHiddenAccounts] = useState<Set<string>>(new Set());
+  const [preset, setPreset] = usePersistentState<RangePreset>('overview-range', 'all', isPreset);
+  const [custom, setCustom] = usePersistentState('overview-custom-range', { from: '', to: '' }, isCustom);
+  const [hiddenList, setHiddenList] = usePersistentState<string[]>('overview-hidden-accounts', [], isStringArray);
+  const hiddenAccounts = useMemo(() => new Set(hiddenList), [hiddenList]);
+  const setHiddenAccounts = (next: Set<string>) => setHiddenList([...next]);
 
   const range = resolveRange(preset, custom);
   const txs = useMemo(
@@ -25,6 +33,16 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
     [state.transactions, hiddenAccounts, range.from, range.to],
   );
   const flows = useMemo(() => buildFlows(txs, categorized, state.categories), [txs, categorized, state.categories]);
+  const [selected, setSelected] = useState<SankeySelection | null>(null);
+  const target = selected ? seriesTargetFor(selected.nodeId) : null;
+  const series = useMemo(
+    () => (target ? monthlySeries(txs, categorized, state.categories, target) : []),
+    [txs, categorized, state.categories, selected?.nodeId],
+  );
+  const monthlyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) monthlyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [selected?.key]);
 
   if (!state.transactions.length) {
     return (
@@ -42,7 +60,7 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
   }
 
   const uncategorized = flows.totals.filter((t) => t.category.id === UNCAT_EXPENSE || t.category.id === UNCAT_INCOME);
-  const uncatCount = uncategorized.reduce((a, t) => a + t.count, 0);
+  const uncatCount = uncategorized.reduce((a, t) => a + t.ownCount, 0);
 
   const drill = (categoryId: string) => onShowTransactions({ categoryId, from: range.from, to: range.to });
 
@@ -113,12 +131,39 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
           </ul>
         </div>
         {flows.nodes.length ? (
-          <SankeyChart nodes={flows.nodes} links={flows.links} income={flows.income} onNodeClick={drill} />
+          <SankeyChart
+            nodes={flows.nodes}
+            links={flows.links}
+            income={flows.income}
+            selectedKey={selected?.key ?? null}
+            onSelect={(sel) => setSelected((cur) => (cur?.key === sel.key ? null : sel))}
+          />
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Click a category to see its transactions. Transfers and card payments are excluded.</p>
+        <p className="hint">Tap any part of the diagram to chart it month by month. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded.</p>
       </section>
+
+      {selected && target && (
+        <div ref={monthlyRef}>
+          <MonthlyChart
+            title={selected.title}
+            subtitle={`${RANGE_LABELS[preset]}${
+              target.kind === 'saved' || target.kind === 'shortfall'
+                ? target.kind === 'saved'
+                  ? ' · income minus spending; below zero means drawing from savings'
+                  : ' · spending minus income; below zero means money saved'
+                : target.kind === 'hub'
+                  ? ' · income, or spending when it was higher'
+                  : ''
+            }`}
+            group={selected.group}
+            points={series}
+            onViewTransactions={target.kind === 'category' ? () => drill(target.categoryId) : undefined}
+            onClose={() => setSelected(null)}
+          />
+        </div>
+      )}
     </div>
   );
 }
