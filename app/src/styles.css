@@ -550,3 +550,7 @@ button:disabled {
 .tag.rule-tag { cursor: pointer; }
 .tag.rule-tag:hover { color: var(--accent); border-color: var(--accent); }
 .empty-row { text-align: center; padding: 24px; }
+
+.draft-rule { border-color: var(--accent); margin-bottom: 16px; }
+.draft-rule h2 { margin: 0; }
+.draft-meta { margin-top: 8px; }

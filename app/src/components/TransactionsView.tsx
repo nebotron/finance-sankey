@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { AppState, RuleDirection, Transaction } from '../types';
-import type { Updater } from '../App';
+import type { RuleDraft, Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
@@ -26,18 +26,19 @@ interface Props {
   update: Updater;
   filter: TxFilter;
   setFilter: (f: TxFilter) => void;
+  onStartRule: (d: RuleDraft) => void;
 }
 
 const PAGE = 300;
 
-export function TransactionsView({ state, categorized, update, filter, setFilter }: Props) {
+export function TransactionsView({ state, categorized, update, filter, setFilter, onStartRule }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
   const [flash, setFlash] = useState<string | null>(null);
   const retagRef = useRef<HTMLDivElement>(null);
 
-  /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */
+  /** Matched-rule tag → prefill the search with a suggested pattern and jump to the tag-all panel. */
   const startRuleFrom = (tx: Transaction) => {
     setFilter({ ...filter, search: suggestPattern(tx.description) });
     setRuleDirection('any');
@@ -47,6 +48,10 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
       retagRef.current?.querySelector('select')?.focus();
     });
   };
+
+  /** "no rule" → open the Rules tab with a new rule pre-filled from this transaction. */
+  const draftRuleFrom = (tx: Transaction) =>
+    onStartRule({ pattern: suggestPattern(tx.description), categoryId: '', scope: 'any', direction: 'any', sample: tx.description });
 
   const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
   const categories = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
@@ -227,7 +232,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
                           “{rule.pattern}”
                         </button>
                       ) : (
-                        <button className="tag none add-rule" title="Create a rule from this description" onClick={() => startRuleFrom(t)}>
+                        <button className="tag none add-rule" title="Create a rule from this description" onClick={() => draftRuleFrom(t)}>
                           no rule · add
                         </button>
                       )}

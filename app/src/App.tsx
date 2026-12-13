@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState } from './types';
+import type { AppState, Rule } from './types';
 import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
 import { Dashboard } from './components/Dashboard';
@@ -10,6 +10,8 @@ import { SettingsView } from './components/SettingsView';
 
 export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'settings';
 export type Updater = (fn: (s: AppState) => AppState) => void;
+/** An unsaved rule being composed on the Rules tab, e.g. started from a transaction. */
+export type RuleDraft = Omit<Rule, 'id'> & { sample?: string };
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'dashboard', label: 'Overview' },
@@ -28,6 +30,7 @@ export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [tab, setTabState] = useState<Tab>(initialTab);
   const [txFilter, setTxFilter] = useState<TxFilter>({ search: '', categoryId: '', accountId: '' });
+  const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The state as last loaded or saved; used to skip redundant writes. */
@@ -102,6 +105,19 @@ export default function App() {
     [setTab],
   );
 
+  const startRule = useCallback(
+    (d: RuleDraft) => {
+      setRuleDraft(d);
+      setTab('rules');
+    },
+    [setTab],
+  );
+  /** Leave the draft and go back to Transactions with the filters as they were. */
+  const finishRule = useCallback(() => {
+    setRuleDraft(null);
+    setTab('transactions');
+  }, [setTab]);
+
   if (loadError) {
     return (
       <div className="loading">
@@ -144,9 +160,19 @@ export default function App() {
           <Dashboard state={state} categorized={categorized} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
         )}
         {tab === 'transactions' && (
-          <TransactionsView state={state} categorized={categorized} update={update} filter={txFilter} setFilter={setTxFilter} />
+          <TransactionsView state={state} categorized={categorized} update={update} filter={txFilter} setFilter={setTxFilter} onStartRule={startRule} />
         )}
-        {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
+        {tab === 'rules' && (
+          <RulesView
+            state={state}
+            categorized={categorized}
+            update={update}
+            onShowTransactions={showTransactions}
+            draft={ruleDraft}
+            setDraft={setRuleDraft}
+            onFinishDraft={finishRule}
+          />
+        )}
         {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}
         {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} replaceState={setState} />}
       </main>

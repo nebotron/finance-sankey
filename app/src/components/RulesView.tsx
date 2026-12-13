@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Rule, RuleDirection } from '../types';
-import type { Updater } from '../App';
+import type { RuleDraft, Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { ruleMatches } from '../lib/categorize';
 import { defaultRules, uid } from '../lib/defaults';
@@ -12,9 +12,14 @@ interface Props {
   categorized: Map<string, Categorized>;
   update: Updater;
   onShowTransactions: (f: Partial<TxFilter>) => void;
+  /** A pre-filled, not-yet-saved rule (e.g. from a transaction's "no rule · add"). */
+  draft: RuleDraft | null;
+  setDraft: (d: RuleDraft | null) => void;
+  /** Close the draft and return to where it was started. */
+  onFinishDraft: () => void;
 }
 
-export function RulesView({ state, categorized, update, onShowTransactions }: Props) {
+export function RulesView({ state, categorized, update, onShowTransactions, draft, setDraft, onFinishDraft }: Props) {
   const [query, setQuery] = useState('');
   const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
 
@@ -34,6 +39,27 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
     }
     return m;
   }, [state.rules, state.transactions, accounts]);
+
+  const draftRef = useRef<HTMLDivElement>(null);
+  const draftMatches = useMemo(() => {
+    if (!draft || !draft.pattern.trim()) return 0;
+    const r = { ...draft, id: '' };
+    return state.transactions.filter((t) => ruleMatches(r, t, accounts.get(t.accountId))).length;
+  }, [draft, state.transactions, accounts]);
+  const hasDraft = !!draft;
+  useEffect(() => {
+    if (!hasDraft) return;
+    draftRef.current?.querySelector<HTMLSelectElement>('select')?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onFinishDraft();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hasDraft, onFinishDraft]);
+  const saveDraft = () => {
+    if (!draft || !draft.pattern.trim() || !draft.categoryId) return;
+    const { sample: _sample, ...rule } = draft;
+    update((s) => ({ ...s, rules: [{ ...rule, id: uid('rule'), pattern: rule.pattern.trim() }, ...s.rules] }));
+    onFinishDraft();
+  };
 
   const setRule = (id: string, patch: Partial<Rule>) =>
     update((s) => ({ ...s, rules: s.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
@@ -60,6 +86,73 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
 
   return (
     <div className="rules">
+      {draft && (
+        <section className="card draft-rule" ref={draftRef} aria-label="New rule">
+          <div className="card-head">
+            <h2>New rule</h2>
+            <button className="link-btn" onClick={onFinishDraft}>
+              ← Back to transactions
+            </button>
+          </div>
+          {draft.sample && (
+            <p className="muted small">
+              From “{draft.sample}”. Edit the text to widen or narrow the match. New rules go to the top, so they take priority.
+            </p>
+          )}
+          <div className="filters">
+            <label className="field grow">
+              <span>Description contains</span>
+              <input value={draft.pattern} placeholder="text to match" onChange={(e) => setDraft({ ...draft, pattern: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Category</span>
+              <CategorySelect
+                categories={state.categories}
+                value={draft.categoryId}
+                onChange={(v) => setDraft({ ...draft, categoryId: v })}
+                extra={[{ value: '', label: 'Choose category…' }]}
+              />
+            </label>
+            <label className="field">
+              <span>Accounts</span>
+              <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value })}>
+                <option value="any">Any account</option>
+                <optgroup label="Account type">
+                  <option value="credit">Credit cards</option>
+                  <option value="bank">Bank accounts</option>
+                  <option value="investment">Investment accounts</option>
+                </optgroup>
+                {state.accounts.length > 0 && (
+                  <optgroup label="Specific account">
+                    {state.accounts.map((acc) => (
+                      <option key={acc.id} value={`acct:${acc.id}`}>
+                        {acc.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <label className="field">
+              <span>Direction</span>
+              <select value={draft.direction} onChange={(e) => setDraft({ ...draft, direction: e.target.value as RuleDirection })}>
+                <option value="any">In or out</option>
+                <option value="out">Money out</option>
+                <option value="in">Money in</option>
+              </select>
+            </label>
+            <button className="primary" disabled={!draft.pattern.trim() || !draft.categoryId} onClick={saveDraft}>
+              Add rule
+            </button>
+            <button className="secondary" onClick={onFinishDraft}>
+              Cancel
+            </button>
+          </div>
+          <div className="small muted draft-meta">
+            Matches {draftMatches} transaction{draftMatches === 1 ? '' : 's'}.
+          </div>
+        </section>
+      )}
       <section className="card">
         <h2>Tagging rules</h2>
         <p className="muted">
