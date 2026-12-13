@@ -9,7 +9,17 @@ describe('withdrawalFraction', () => {
 });
 
 describe('Vanguard glide path', () => {
-  it('starts at 50% stocks, reaches 30% after seven years, then holds', () => {
+  it('follows the fund by age: 90% until 40, 50% at 65, 30% from 72', () => {
+    const g = vanguardGlide(60, 35);
+    expect(g[0]).toBeCloseTo(0.9);
+    expect(g[5]).toBeCloseTo(0.9);
+    expect(g[30]).toBeCloseTo(0.5);
+    expect(g[37]).toBeCloseTo(0.3);
+    expect(g[59]).toBeCloseTo(0.3);
+    expect(vanguardGlide(1, 52.5)[0]).toBeCloseTo(0.7);
+  });
+
+  it('starts at 50% stocks at 65, reaches 30% after seven years, then holds', () => {
     const g = vanguardGlide(30);
     expect(g).toHaveLength(30);
     expect(g[0]).toBeCloseTo(0.5);
@@ -20,7 +30,7 @@ describe('Vanguard glide path', () => {
 });
 
 describe('retirement plan', () => {
-  const inputs = { initial: 1_000_000, years: 30, fee: 0.0008 };
+  const inputs = { initial: 1_000_000, years: 30, age: 65, fee: 0.0008 };
 
   it('uses the glide path\'s own average real return as the planning rate', () => {
     const s = vanguardStrategy(inputs);
@@ -34,7 +44,7 @@ describe('retirement plan', () => {
   });
 
   it('spends the whole portfolio by the horizon, never more', () => {
-    const plan = { initial: 500_000, years: 20, fee: 0 };
+    const plan = { initial: 500_000, years: 20, age: 65, fee: 0 };
     const r = evaluatePlan({ glide: vanguardGlide(20), planningRate: 0.03, bondShare: 1 }, plan);
     expect(r.firstYearMonthly * 12).toBeCloseTo(500_000 * withdrawalFraction(0.03, 20));
     for (const c of r.cohorts) {
@@ -44,7 +54,7 @@ describe('retirement plan', () => {
   });
 
   it('a 0%-real, all-bills plan with no fees pays a near-constant amount', () => {
-    const plan = { initial: 1_200_000, years: 10, fee: 0 };
+    const plan = { initial: 1_200_000, years: 10, age: 65, fee: 0 };
     const r = evaluatePlan({ glide: Array(10).fill(0), planningRate: 0, bondShare: 0 }, plan);
     expect(r.firstYearMonthly).toBeCloseTo(10_000);
   });

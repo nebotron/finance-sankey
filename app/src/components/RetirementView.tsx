@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { benchmarkStrategies, evaluatePlan, VANGUARD, vanguardStrategy, withdrawalFraction, type PlanInputs, type PlanResult, type Strategy } from '../lib/retirement';
+import { benchmarkStrategies, evaluatePlan, VANGUARD, vanguardEquityAtAge, vanguardStrategy, withdrawalFraction, type PlanInputs, type PlanResult, type Strategy } from '../lib/retirement';
 import { MARKET_HISTORY } from '../lib/marketHistory';
 import { fmtMoney, fmtPct } from '../lib/format';
 import { FanChart, GlideChart, Histogram } from './RetirementCharts';
@@ -7,11 +7,12 @@ import { FanChart, GlideChart, Histogram } from './RetirementCharts';
 interface Settings {
   initial: number;
   years: number;
+  age: number;
   feePct: number;
 }
 
 const STORE_KEY = 'finance-sankey/retirement-v1';
-const DEFAULTS: Settings = { initial: 1_000_000, years: 30, feePct: VANGUARD.expenseRatio * 100 };
+const DEFAULTS: Settings = { initial: 1_000_000, years: 30, age: 65, feePct: VANGUARD.expenseRatio * 100 };
 const FIRST_YEAR = MARKET_HISTORY[0].year;
 const LAST_YEAR = MARKET_HISTORY[MARKET_HISTORY.length - 1].year;
 
@@ -20,7 +21,7 @@ function loadSettings(): Settings {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
     if (!raw) return DEFAULTS;
     const pick = (k: keyof Settings) => (typeof raw[k] === 'number' && Number.isFinite(raw[k]) ? raw[k] : DEFAULTS[k]);
-    return { initial: pick('initial'), years: pick('years'), feePct: pick('feePct') };
+    return { initial: pick('initial'), years: pick('years'), age: pick('age'), feePct: pick('feePct') };
   } catch {
     return DEFAULTS;
   }
@@ -30,14 +31,26 @@ function toInputs(s: Settings): PlanInputs {
   return {
     initial: s.initial > 0 ? s.initial : DEFAULTS.initial,
     years: Math.min(60, Math.max(2, Math.round(s.years))),
+    age: clampAge(s.age),
     fee: Math.max(0, s.feePct) / 100,
   };
 }
 
-function describeGlide(years: number): string {
-  const { equityAtRetirement: a, equityFinal: b, yearsToFinal: k } = VANGUARD;
-  if (years <= k) return `Start at ${fmtPct(a)} stocks and reduce them steadily, as Vanguard's Target Retirement funds do after their target date.`;
-  return `Start at ${fmtPct(a)} stocks, reduce them steadily to ${fmtPct(b)} by year ${k + 1}, then hold ${fmtPct(b)} for the rest of retirement, as Vanguard's Target Retirement funds do after their target date.`;
+const clampAge = (a: number) => Math.min(100, Math.max(18, Math.round(a)));
+
+/** The plan year (1-based) in which the plan reaches `age`. */
+const yearAt = (start: number, age: number) => age - start + 1;
+
+function describeGlide(years: number, age: number): string {
+  const v = VANGUARD;
+  const endAge = age + years - 1;
+  const parts: string[] = [`Hold ${fmtPct(vanguardEquityAtAge(age))} stocks at age ${age} (year 1)`];
+  if (age < v.declineAge && endAge > v.declineAge) parts.push(`until age ${v.declineAge}`);
+  if (age < v.retirementAge && endAge >= v.retirementAge) parts.push(`then reduce them steadily to ${fmtPct(v.equityAtRetirement)} at ${v.retirementAge} (year ${yearAt(age, v.retirementAge)})`);
+  if (age < v.finalAge && endAge >= v.finalAge) parts.push(`${fmtPct(v.equityFinal)} at ${v.finalAge} (year ${yearAt(age, v.finalAge)})`);
+  if (endAge > Math.max(age, v.finalAge)) parts.push(`then hold ${fmtPct(v.equityFinal)}`);
+  else if (age < v.finalAge) parts.push(`ending at ${fmtPct(vanguardEquityAtAge(endAge))} at age ${endAge}`);
+  return `${parts.join(', ')}. This is the Vanguard Target Retirement fund for someone your age (its target date is the year you turn ${v.retirementAge}).`;
 }
 
 function safeSleeve(s: Strategy): string {
@@ -46,7 +59,7 @@ function safeSleeve(s: Strategy): string {
 
 function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: number } | null }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), feePct: String(settings.feePct) });
+  const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), age: String(settings.age), feePct: String(settings.feePct) });
   const inputs = useMemo(() => toInputs(settings), [settings]);
 
   useEffect(() => {
@@ -57,13 +70,13 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
   const result = useMemo(() => evaluatePlan(vanguardStrategy(inputs), inputs), [inputs]);
   const benchmarks = useMemo(() => benchmarkStrategies(inputs), [inputs]);
 
-  const commitNumber = (key: 'initial' | 'years' | 'feePct', raw: string) => {
+  const commitNumber = (key: 'initial' | 'years' | 'age' | 'feePct', raw: string) => {
     const v = Number(raw.replace(/[$,\s%]/g, ''));
     if (!Number.isFinite(v) || v < 0 || (key === 'initial' && v <= 0)) {
       setDraft((d) => ({ ...d, [key]: String(settings[key]) }));
       return;
     }
-    const clean = key === 'years' ? Math.min(60, Math.max(2, Math.round(v))) : v;
+    const clean = key === 'years' ? Math.min(60, Math.max(2, Math.round(v))) : key === 'age' ? clampAge(v) : v;
     setDraft((d) => ({ ...d, [key]: String(clean) }));
     setSettings((s) => ({ ...s, [key]: clean }));
   };
@@ -82,8 +95,8 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
           <h2>Retirement drawdown plan</h2>
         </div>
         <p className="muted small" style={{ margin: '0 0 12px' }}>
-          Enter what you have and how long it must last. The plan invests the way Vanguard's Target Retirement funds do from their target
-          date on, withdraws a share of the balance each year, and shows the range of monthly income you'd have received in every historical
+          Enter what you have, your age and how long the money must last. The plan invests the way the Vanguard Target Retirement fund for
+          your age does, withdraws a share of the balance each year, and shows the range of monthly income you'd have received in every historical
           market since {FIRST_YEAR}, in today's dollars.
         </p>
         <div className="filters" role="group" aria-label="Plan inputs">
@@ -96,6 +109,19 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               onBlur={(e) => commitNumber('initial', e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && commitNumber('initial', e.currentTarget.value)}
               style={{ width: 150 }}
+            />
+          </label>
+          <label className="field">
+            <span>Your age now</span>
+            <input
+              type="number"
+              min={18}
+              max={100}
+              value={draft.age}
+              onChange={(e) => setDraft({ ...draft, age: e.target.value })}
+              onBlur={(e) => commitNumber('age', e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && commitNumber('age', e.currentTarget.value)}
+              style={{ width: 80 }}
             />
           </label>
           <label className="field">
@@ -157,7 +183,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               <h2>Investment glide path: Vanguard Target Retirement</h2>
             </div>
             <p className="plan-summary">
-              {describeGlide(inputs.years)} Keep the rest in {safeSleeve(result.strategy)}, and rebalance once a year.
+              {describeGlide(inputs.years, inputs.age)} Keep the rest in {safeSleeve(result.strategy)}, and rebalance once a year.
             </p>
             <GlideChart glide={result.glide} bondShare={result.strategy.bondShare} />
           </section>
@@ -273,8 +299,8 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
                 {` ${FIRST_YEAR}`} after reaching {LAST_YEAR} ("wraps") so recent years count as often as early ones.
               </li>
               <li>
-                The glide path follows Vanguard's published Target Retirement path from the target date: about 50% stocks, falling to 30% over
-                seven years, then constant. Vanguard's funds hold US and international stocks and bonds plus short-term TIPS; here they are
+                The glide path follows Vanguard's published Target Retirement path by age: 90% stocks until 40, falling steadily to 50% at 65
+                (the target date) and 30% at 72, then constant. Vanguard's funds hold US and international stocks and bonds plus short-term TIPS; here they are
                 approximated with the S&P 500, 10-year Treasuries and T-bills.
               </li>
               <li>

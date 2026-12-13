@@ -3,10 +3,10 @@ import { MARKET_HISTORY, type MarketYear } from './marketHistory';
 /**
  * Retirement drawdown model.
  *
- * Portfolio: follows the in-retirement glide path of Vanguard's Target Retirement funds,
- * starting at the target date. The fund holds about 50% stocks at the target date, glides
- * down to about 30% over the next seven years, and then holds 30% (the Target Retirement
- * Income allocation) for the rest of retirement. Stocks are modeled with the S&P 500; the
+ * Portfolio: follows the glide path of the Vanguard Target Retirement fund for someone of the
+ * retiree's age, which is 65 at the fund's target date. The fund holds 90% stocks until age 40,
+ * reduces them steadily to 50% at 65 and to 30% at 72, and then holds 30% (the Target
+ * Retirement Income allocation) for the rest of retirement. Stocks are modeled with the S&P 500; the
  * fixed-income sleeve with 10-year Treasuries plus a T-bill share standing in for the funds'
  * short-term TIPS. Rebalanced once a year. Everything is computed in real (today's) dollars.
  *
@@ -26,6 +26,8 @@ export interface Strategy {
 export interface PlanInputs {
   initial: number;
   years: number;
+  /** Age at the start of the plan; sets where on the Vanguard glide path it starts. */
+  age: number;
   fee: number; // annual expense ratio, e.g. 0.0008
 }
 
@@ -48,20 +50,32 @@ export interface PlanResult {
   fixedSafeMonthly: number;
 }
 
-/** Vanguard Target Retirement: stock share at the target date and once the glide path levels off. */
+/** Vanguard Target Retirement glide path: stock share at each turning point, by age. */
 export const VANGUARD = {
+  equityEarly: 0.9,
+  declineAge: 40,
   equityAtRetirement: 0.5,
+  retirementAge: 65,
   equityFinal: 0.3,
-  yearsToFinal: 7,
+  finalAge: 72,
   /** Short-term TIPS make up roughly a quarter of the Income fund's bonds; modeled as T-bills. */
   bondShare: 0.75,
   expenseRatio: 0.0008,
 };
 
-/** Equity share for each retirement year (year 1 = the target date). */
-export function vanguardGlide(years: number): number[] {
-  const { equityAtRetirement: a, equityFinal: b, yearsToFinal: k } = VANGUARD;
-  return Array.from({ length: years }, (_, t) => (t >= k ? b : a - ((a - b) * t) / k));
+/** Vanguard Target Retirement stock share at a given age (65 = the fund's target date). */
+export function vanguardEquityAtAge(age: number): number {
+  const v = VANGUARD;
+  const lerp = (a0: number, e0: number, a1: number, e1: number) => e0 + ((e1 - e0) * (age - a0)) / (a1 - a0);
+  if (age <= v.declineAge) return v.equityEarly;
+  if (age <= v.retirementAge) return lerp(v.declineAge, v.equityEarly, v.retirementAge, v.equityAtRetirement);
+  if (age <= v.finalAge) return lerp(v.retirementAge, v.equityAtRetirement, v.finalAge, v.equityFinal);
+  return v.equityFinal;
+}
+
+/** Equity share for each plan year, starting at `age`. */
+export function vanguardGlide(years: number, age: number = VANGUARD.retirementAge): number[] {
+  return Array.from({ length: years }, (_, t) => vanguardEquityAtAge(age + t));
 }
 
 interface RealSeries {
@@ -143,7 +157,7 @@ export function withPlanningRate(alloc: Omit<Strategy, 'planningRate'>, inputs: 
 
 /** The Vanguard Target Retirement glide path for this many years, with its planning rate. */
 export function vanguardStrategy(inputs: PlanInputs, data: RealSeries = realSeries()): Strategy {
-  return withPlanningRate({ glide: vanguardGlide(inputs.years), bondShare: VANGUARD.bondShare }, inputs, data);
+  return withPlanningRate({ glide: vanguardGlide(inputs.years, inputs.age), bondShare: VANGUARD.bondShare }, inputs, data);
 }
 
 export function quantile(sorted: ArrayLike<number>, q: number): number {
