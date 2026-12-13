@@ -4,7 +4,7 @@ import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
-import { CategorySelect } from './CategorySelect';
+import { CategorySelect, categoryCreator } from './CategorySelect';
 import { suggestPattern } from '../lib/suggest';
 
 export interface TxFilter {
@@ -30,12 +30,16 @@ interface Props {
 
 const PAGE = 300;
 
+type SortKey = 'date' | 'amount';
+type SortDir = 'asc' | 'desc';
+
 export function TransactionsView({ state, categorized, update, filter, setFilter }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
   const [clearOverrides, setClearOverrides] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'date', dir: 'desc' });
   const retagRef = useRef<HTMLDivElement>(null);
 
   /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */
@@ -74,9 +78,31 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
       if (filter.categoryId === UNCAT_FILTER) return c === UNCAT_EXPENSE || c === UNCAT_INCOME;
       return c === filter.categoryId;
     });
-    out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const byDate = (a: Transaction, b: Transaction) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    const sign = sort.dir === 'asc' ? 1 : -1;
+    // Amount sorts by signed value; ties fall back to newest first.
+    out.sort(sort.key === 'date' ? (a, b) => sign * byDate(a, b) : (a, b) => sign * (a.amount - b.amount) || -byDate(a, b));
     return out;
-  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to]);
+  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to, sort]);
+
+  /** Clicking the active column flips its direction; a new column starts descending (newest / largest first). */
+  const toggleSort = (key: SortKey) => {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
+    setLimit(PAGE);
+  };
+  const sortHeader = (key: SortKey, label: string, className?: string) => {
+    const active = sort.key === key;
+    return (
+      <th className={className} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button className={`sort-btn${active ? ' active' : ''}`} onClick={() => toggleSort(key)} title={`Sort by ${label.toLowerCase()}`}>
+          {label}
+          <span className="sort-arrow" aria-hidden="true">
+            {active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}
+          </span>
+        </button>
+      </th>
+    );
+  };
 
   const ruleMatches = useMemo(
     () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
@@ -191,7 +217,13 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
             <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} contain “{filter.search.trim()}”
             {filter.accountId ? ` in ${accounts.get(filter.accountId)?.name}` : ''}. Tag them all as
           </div>
-          <CategorySelect categories={state.categories} value={ruleCategory} onChange={setRuleCategory} extra={[{ value: '', label: 'Choose category…' }]} />
+          <CategorySelect
+            categories={state.categories}
+            value={ruleCategory}
+            onChange={setRuleCategory}
+            extra={[{ value: '', label: 'Choose category…' }]}
+            onCreate={categoryCreator(state.categories, update)}
+          />
           <select value={ruleDirection} onChange={(e) => setRuleDirection(e.target.value as RuleDirection)} aria-label="Direction">
             <option value="any">money in or out</option>
             <option value="out">money out only</option>
@@ -218,10 +250,10 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
         <table className="table tx-table">
           <thead>
             <tr>
-              <th>Date</th>
+              {sortHeader('date', 'Date')}
               <th>Description</th>
               <th>Account</th>
-              <th className="num">Amount</th>
+              {sortHeader('amount', 'Amount', 'num')}
               <th>Category</th>
             </tr>
           </thead>
@@ -250,6 +282,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
                         categories={state.categories}
                         value={c?.categoryId ?? ''}
                         onChange={(v) => setOverride(t, v)}
+                        onCreate={categoryCreator(state.categories, update)}
                         ariaLabel={`Category for ${t.description}`}
                         className={c?.source === 'default' ? 'uncat' : undefined}
                       />
