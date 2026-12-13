@@ -294,15 +294,13 @@ export function evaluatePlan(strategy: Strategy, inputs: PlanInputs, data: RealS
   };
 }
 
-/** Bins on "nice" boundaries from 0 (or near the minimum) up to `top`; values above fall in the last bin. */
-function buildHistogram(sorted: number[], top: number): { from: number; to: number; count: number }[] {
+/** Monthly withdrawal histogram bucket width, in dollars. */
+export const HISTOGRAM_BIN_WIDTH = 1000;
+
+/** $1k-wide bins from the minimum's bucket up to `top`; values above fall in the last bin. */
+export function buildHistogram(sorted: number[], top: number, width = HISTOGRAM_BIN_WIDTH): { from: number; to: number; count: number }[] {
   if (!sorted.length) return [];
-  const min = sorted[0];
-  const span = Math.max(top - min, 1);
-  const rough = span / 24;
-  const mag = Math.pow(10, Math.floor(Math.log10(rough)));
-  const width = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= rough)!;
-  const start = Math.floor(min / width) * width;
+  const start = Math.floor(sorted[0] / width) * width;
   const count = Math.max(1, Math.ceil((top - start) / width));
   const bins = Array.from({ length: count }, (_, i) => ({ from: start + i * width, to: start + (i + 1) * width, count: 0 }));
   for (const v of sorted) bins[Math.min(count - 1, Math.max(0, Math.floor((v - start) / width)))].count++;
