@@ -7,6 +7,7 @@ import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect, categoryCreator } from './CategorySelect';
 import { suggestPattern } from '../lib/suggest';
 import { descendantIds } from '../lib/hierarchy';
+import { usePersistentState } from '../lib/persist';
 
 export interface TxFilter {
   search: string;
@@ -33,6 +34,11 @@ const PAGE = 300;
 
 type SortKey = 'date' | 'amount';
 type SortDir = 'asc' | 'desc';
+const isSort = (v: unknown): v is { key: SortKey; dir: SortDir } =>
+  !!v &&
+  typeof v === 'object' &&
+  ['date', 'amount'].includes((v as { key: string }).key) &&
+  ['asc', 'desc'].includes((v as { dir: string }).dir);
 
 export function TransactionsView({ state, categorized, update, filter, setFilter }: Props) {
   const [limit, setLimit] = useState(PAGE);
@@ -40,7 +46,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
   const [clearOverrides, setClearOverrides] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
-  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'date', dir: 'desc' });
+  const [sort, setSort] = usePersistentState<{ key: SortKey; dir: SortDir }>('tx-sort', { key: 'date', dir: 'desc' }, isSort);
   const retagRef = useRef<HTMLDivElement>(null);
 
   /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */

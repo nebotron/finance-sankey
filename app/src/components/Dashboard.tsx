@@ -4,6 +4,7 @@ import type { Categorized } from '../lib/categorize';
 import { buildFlows, monthlySeries, seriesTargetFor } from '../lib/flows';
 import { UNCAT_EXPENSE, UNCAT_INCOME } from '../lib/defaults';
 import { RANGE_LABELS, fmtMoney, fmtPct, inRange, monthsSpanned, resolveRange, type RangePreset } from '../lib/format';
+import { isStringArray, usePersistentState } from '../lib/persist';
 import { SankeyChart, type SankeySelection } from './SankeyChart';
 import { MonthlyChart } from './MonthlyChart';
 import { UNCAT_FILTER, type TxFilter } from './TransactionsView';
@@ -15,10 +16,16 @@ interface Props {
   onGoImport: () => void;
 }
 
+const isPreset = (v: unknown): v is RangePreset => typeof v === 'string' && Object.hasOwn(RANGE_LABELS, v);
+const isCustom = (v: unknown): v is { from: string; to: string } =>
+  !!v && typeof v === 'object' && typeof (v as { from?: unknown }).from === 'string' && typeof (v as { to?: unknown }).to === 'string';
+
 export function Dashboard({ state, categorized, onShowTransactions, onGoImport }: Props) {
-  const [preset, setPreset] = useState<RangePreset>('all');
-  const [custom, setCustom] = useState({ from: '', to: '' });
-  const [hiddenAccounts, setHiddenAccounts] = useState<Set<string>>(new Set());
+  const [preset, setPreset] = usePersistentState<RangePreset>('overview-range', 'all', isPreset);
+  const [custom, setCustom] = usePersistentState('overview-custom-range', { from: '', to: '' }, isCustom);
+  const [hiddenList, setHiddenList] = usePersistentState<string[]>('overview-hidden-accounts', [], isStringArray);
+  const hiddenAccounts = useMemo(() => new Set(hiddenList), [hiddenList]);
+  const setHiddenAccounts = (next: Set<string>) => setHiddenList([...next]);
 
   const range = resolveRange(preset, custom);
   const txs = useMemo(
