@@ -29,7 +29,26 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
 
   return (
     <section className="card">
-      <h2>Import history</h2>
+      <div className="history-head">
+        <h2>Import history</h2>
+        {state.transactions.length > 0 && (
+          <button
+            className="secondary danger"
+            onClick={() => {
+              const n = state.transactions.length;
+              if (
+                confirm(
+                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories, accounts and remembered CSV column mappings are kept. This cannot be undone.`,
+                )
+              ) {
+                update((s) => ({ ...s, transactions: [], imports: [] }));
+              }
+            }}
+          >
+            Clear all imported data
+          </button>
+        )}
+      </div>
       {state.imports.length > 0 && (
         <div className="table-scroll">
           <table className="table history-table">
@@ -149,7 +168,17 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
       )}
       {untracked > 0 && (
         <p className="small muted">
-          {untracked} transaction{untracked === 1 ? ' was' : 's were'} imported before import history was added, so {untracked === 1 ? "it isn't" : "they aren't"} listed here.
+          {untracked} transaction{untracked === 1 ? ' was' : 's were'} imported before import history was added, so {untracked === 1 ? "it isn't" : "they aren't"} listed above.{' '}
+          <button
+            className="link-btn danger"
+            onClick={() => {
+              if (confirm(`Delete the ${untracked} transaction${untracked === 1 ? '' : 's'} imported before import history was added? Rules and categories are kept.`)) {
+                update((s) => ({ ...s, transactions: s.transactions.filter((t) => t.importId) }));
+              }
+            }}
+          >
+            Remove {untracked === 1 ? 'it' : 'them'}
+          </button>
         </p>
       )}
     </section>
