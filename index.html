@@ -8,7 +8,24 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💸</text></svg>" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Replaced by the app once it loads. Shown only if the app never starts. -->
+      <div id="boot-fallback" style="display: none; max-width: 560px; margin: 64px auto; padding: 0 24px; font-family: system-ui, sans-serif; line-height: 1.5">
+        <h1 style="font-size: 22px">Finance Sankey didn't start</h1>
+        <p>
+          If you're the site owner: this usually means GitHub Pages is publishing the raw source instead of the built app.
+          In the repository, open <strong>Settings &rarr; Pages</strong>, set <strong>Source</strong> to <strong>GitHub Actions</strong>,
+          then re-run the &ldquo;Deploy to GitHub Pages&rdquo; workflow.
+        </p>
+        <p>Otherwise, try reloading, or use a current version of Chrome, Firefox, Safari or Edge.</p>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        var el = document.getElementById('boot-fallback');
+        if (el) el.style.display = 'block';
+      }, 4000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
