@@ -514,3 +514,39 @@ button:disabled {
   width: 100%;
   margin-bottom: 0;
 }
+
+.tag.add-rule {
+  cursor: pointer;
+  font-style: normal;
+}
+.tag.add-rule:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.retag-hint {
+  flex-basis: 100%;
+}
+.history-table {
+  font-size: 13px;
+}
+.history-table .desc {
+  min-width: 140px;
+}
+.history-table .actions {
+  text-align: right;
+}
+.history-table .actions .link-btn + .link-btn {
+  margin-left: 12px;
+}
+.removed-row td {
+  color: var(--text-secondary);
+}
+.removed-row td:not(:last-child) {
+  text-decoration: line-through;
+}
+
+.cat-name { font-weight: 500; }
+.cat-name.uncat { color: var(--text-secondary); font-style: italic; }
+.tag.rule-tag { cursor: pointer; }
+.tag.rule-tag:hover { color: var(--accent); border-color: var(--accent); }
+.empty-row { text-align: center; padding: 24px; }

@@ -3,7 +3,7 @@ import { applyMapping, guessMapping, parseAmount, parseCsvText, parseDate, toTra
 import { categorize } from './categorize';
 import { buildFlows } from './flows';
 import { DEFAULT_CATEGORIES, defaultRules, UNCAT_EXPENSE } from './defaults';
-import type { Account, Rule, Transaction } from '../types';
+import type { Account, AppState, Rule, Transaction } from '../types';
 
 describe('parseAmount', () => {
   it.each([
@@ -83,11 +83,10 @@ describe('categorize', () => {
     expect(categorize(tx('YOU BOUGHT VTI', -1000, 'brk'), rules, accounts).categoryId).toBe('investments');
     expect(categorize(tx('SOLD OUT CONCERT', -80, 'cc'), rules, accounts).categoryId).toBe(UNCAT_EXPENSE);
   });
-  it('respects direction and overrides', () => {
+  it('respects direction', () => {
     const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent', scope: 'any', direction: 'out' }];
     expect(categorize(tx('VENMO', -100), r, accounts).categoryId).toBe('rent');
     expect(categorize(tx('VENMO', 100), r, accounts).source).toBe('default');
-    expect(categorize({ ...tx('VENMO', -100), override: 'travel' }, r, accounts).categoryId).toBe('travel');
   });
 });
 
@@ -115,5 +114,59 @@ describe('buildFlows', () => {
     expect(f.transferCount).toBe(1);
     const saved = f.links.find((l) => l.target === '__saved');
     expect(saved?.value).toBe(3750);
+  });
+});
+
+import { suggestPattern } from './suggest';
+
+describe('suggestPattern', () => {
+  it.each([
+    ['TRADER JOE S #552', 'trader joe s'],
+    ['ACME CORP 12345 PAYROLL', 'acme corp'],
+    ['AMAZON MKTPL*2K4', 'amazon'],
+    ['SQ *BLUE BOTTLE COFFEE', 'sq *blue bottle'],
+    ['YOU BOUGHT · VTI · VANGUARD TOTAL STOCK MKT ETF', 'you bought'],
+    ['VENMO PAYMENT 1029384 DINNER', 'venmo payment'],
+    ['12/03 CHECK 1043', 'check'],
+  ])('%s → %s', (desc, expected) => {
+    const p = suggestPattern(desc);
+    expect(p).toBe(expected);
+    expect(desc.toLowerCase()).toContain(p);
+  });
+});
+
+import { applyImport, undoImport } from './imports';
+import { emptyState } from './defaults';
+
+describe('import history', () => {
+  it('records counts, dedupes on re-import, and undo removes only that import', () => {
+    let s: AppState = { ...emptyState(), accounts: [{ id: 'a', name: 'Card', type: 'credit' }] };
+    const rows = [
+      { date: '2026-01-02', description: 'X', amount: -10 },
+      { date: '2026-01-05', description: 'Y', amount: 25 },
+    ];
+    const first = applyImport(s, { fileName: 'jan.csv', source: 'file', accountId: 'a', rows, skipped: 2 });
+    s = first.state;
+    expect(first.record).toMatchObject({ fileName: 'jan.csv', accountName: 'Card', rows: 2, added: 2, duplicates: 0, skipped: 2, dateFrom: '2026-01-02', dateTo: '2026-01-05', net: 15 });
+
+    const more = [...rows, { date: '2026-02-01', description: 'Z', amount: -4 }];
+    const second = applyImport(s, { fileName: 'jan-feb.csv', source: 'file', accountId: 'a', rows: more, skipped: 0 });
+    s = second.state;
+    expect(second.record).toMatchObject({ added: 1, duplicates: 2, net: -4 });
+    expect(s.imports.map((r) => r.fileName)).toEqual(['jan-feb.csv', 'jan.csv']);
+
+    s = undoImport(s, first.record.id);
+    expect(s.transactions.map((t) => t.description)).toEqual(['Z']);
+    expect(s.imports.find((r) => r.id === first.record.id)?.removedAt).toBeTruthy();
+  });
+});
+
+import { normalizeState } from './storage';
+
+describe('normalizeState', () => {
+  it('drops manual category overrides saved by older versions', () => {
+    const s = normalizeState({ transactions: [{ id: '1', accountId: 'a', date: '2026-01-01', description: 'X', amount: -1, override: 'travel' }] });
+    expect(s.transactions[0]).not.toHaveProperty('override');
+    expect(s.imports).toEqual([]);
   });
 });

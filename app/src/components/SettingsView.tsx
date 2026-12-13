@@ -54,7 +54,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
       ...s,
       categories: s.categories.filter((c) => c.id !== id),
       rules: s.rules.filter((r) => r.categoryId !== id),
-      transactions: s.transactions.map((t) => (t.override === id ? { ...t, override: undefined } : t)),
     }));
   };
 

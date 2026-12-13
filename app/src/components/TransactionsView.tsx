@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { AppState, RuleDirection, Transaction } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect } from './CategorySelect';
+import { suggestPattern } from '../lib/suggest';
 
 export interface TxFilter {
   search: string;
@@ -13,6 +14,8 @@ export interface TxFilter {
   accountId: string;
   from?: string;
   to?: string;
+  /** Only transactions added by this import. */
+  importId?: string;
 }
 
 export const UNCAT_FILTER = '__uncat';
@@ -31,8 +34,19 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
-  const [clearOverrides, setClearOverrides] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
+  const retagRef = useRef<HTMLDivElement>(null);
+
+  /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */
+  const startRuleFrom = (tx: Transaction) => {
+    setFilter({ ...filter, search: suggestPattern(tx.description) });
+    setRuleDirection('any');
+    setLimit(PAGE);
+    requestAnimationFrame(() => {
+      retagRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      retagRef.current?.querySelector('select')?.focus();
+    });
+  };
 
   const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
   const categories = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
@@ -53,6 +67,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
   const rows = useMemo(() => {
     const out = searchMatches.filter((t) => {
       if (!inRange(t.date, range)) return false;
+      if (filter.importId && t.importId !== filter.importId) return false;
       if (!filter.categoryId) return true;
       const c = categorized.get(t.id)?.categoryId;
       if (filter.categoryId === UNCAT_FILTER) return c === UNCAT_EXPENSE || c === UNCAT_INCOME;
@@ -60,24 +75,16 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
     });
     out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     return out;
-  }, [searchMatches, categorized, filter.categoryId, range.from, range.to]);
+  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to]);
 
   const ruleMatches = useMemo(
     () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
     [searchMatches, ruleDirection],
   );
-  const overriddenMatches = ruleMatches.filter((t) => t.override).length;
   const total = rows.reduce((a, t) => a + t.amount, 0);
-
-  const setOverride = (tx: Transaction, categoryId: string | undefined) =>
-    update((s) => ({
-      ...s,
-      transactions: s.transactions.map((t) => (t.id === tx.id ? { ...t, override: categoryId } : t)),
-    }));
 
   const createRule = () => {
     if (!needle || !ruleCategory) return;
-    const ids = new Set(ruleMatches.map((t) => t.id));
     update((s) => ({
       ...s,
       rules: [
@@ -90,12 +97,11 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
         },
         ...s.rules,
       ],
-      transactions:
-        clearOverrides && overriddenMatches
-          ? s.transactions.map((t) => (ids.has(t.id) && t.override ? { ...t, override: undefined } : t))
-          : s.transactions,
     }));
     setFlash(`Rule added: “${filter.search.trim()}” → ${categories.get(ruleCategory)?.name}. It takes priority over existing rules.`);
+    // Clear the search so the list shows what's left (e.g. the remaining uncategorized transactions).
+    setFilter({ ...filter, search: '' });
+    setRuleCategory('');
     setTimeout(() => setFlash(null), 5000);
   };
 
@@ -138,6 +144,14 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
             ))}
           </select>
         </label>
+        {filter.importId && (
+          <div className="field">
+            <span>Import</span>
+            <button className="chip-btn" onClick={() => setFilter({ ...filter, importId: undefined })} title="Show all imports">
+              {state.imports.find((r) => r.id === filter.importId)?.fileName ?? 'Selected import'} ✕
+            </button>
+          </div>
+        )}
         {(filter.from || filter.to) && (
           <div className="field">
             <span>Dates</span>
@@ -149,7 +163,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
       </div>
 
       {needle && (
-        <div className="retag card">
+        <div className="retag card" ref={retagRef}>
           <div className="retag-text">
             <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} contain “{filter.search.trim()}”
             {filter.accountId ? ` in ${accounts.get(filter.accountId)?.name}` : ''}. Tag them all as
@@ -163,12 +177,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
           <button className="primary" disabled={!ruleCategory || !ruleMatches.length} onClick={createRule}>
             Create rule
           </button>
-          {overriddenMatches > 0 && (
-            <label className="inline-check">
-              <input type="checkbox" checked={clearOverrides} onChange={(e) => setClearOverrides(e.target.checked)} />
-              also clear {overriddenMatches} manual override{overriddenMatches === 1 ? '' : 's'}
-            </label>
-          )}
+          <div className="small muted retag-hint">Edit the “Description contains” text above to widen or narrow the match.</div>
         </div>
       )}
       {flash && <div className="banner success">{flash}</div>}
@@ -188,6 +197,15 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
             </tr>
           </thead>
           <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={5} className="muted empty-row">
+                  {filter.categoryId === UNCAT_FILTER && !needle
+                    ? 'Nothing is uncategorized here: every transaction matches a rule.'
+                    : 'No transactions match these filters.'}
+                </td>
+              </tr>
+            )}
             {rows.slice(0, limit).map((t) => {
               const c = categorized.get(t.id);
               const rule = c?.ruleId ? rules.get(c.ruleId) : undefined;
@@ -199,22 +217,19 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
                   <td className={`num nowrap ${t.amount >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(t.amount)}</td>
                   <td>
                     <div className="cat-cell">
-                      <CategorySelect
-                        categories={state.categories}
-                        value={c?.categoryId ?? ''}
-                        onChange={(v) => setOverride(t, v)}
-                        ariaLabel={`Category for ${t.description}`}
-                      />
-                      {c?.source === 'override' ? (
-                        <button className="tag manual" title="Manually set. Click to revert to rules." onClick={() => setOverride(t, undefined)}>
-                          manual ✕
-                        </button>
-                      ) : rule ? (
-                        <span className="tag" title="Matched by rule">
+                      <span className={c?.source === 'rule' ? 'cat-name' : 'cat-name uncat'}>{categories.get(c?.categoryId ?? '')?.name ?? '—'}</span>
+                      {rule ? (
+                        <button
+                          className="tag rule-tag"
+                          title={`Matched rule “${rule.pattern}”. Click to make a more specific rule from this transaction.`}
+                          onClick={() => startRuleFrom(t)}
+                        >
                           “{rule.pattern}”
-                        </span>
+                        </button>
                       ) : (
-                        <span className="tag none">no rule</span>
+                        <button className="tag none add-rule" title="Create a rule from this description" onClick={() => startRuleFrom(t)}>
+                          no rule · add
+                        </button>
                       )}
                     </div>
                   </td>
