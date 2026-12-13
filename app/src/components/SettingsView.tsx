@@ -61,6 +61,11 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         .filter((c) => c.id !== id)
         .map((c) => (c.parentId === id ? { ...c, parentId: resolveParents(s.categories).get(id) } : c)),
       rules: s.rules.filter((r) => r.categoryId !== id),
+      transactions: s.transactions.map((t) => {
+        if (t.override !== id) return t;
+        const { override: _removed, ...rest } = t;
+        return rest;
+      }),
     }));
   };
 
@@ -251,6 +256,23 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             Restore backup…
             <input type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importBackup(e.target.files[0])} />
           </label>
+          <button
+            className="secondary danger"
+            disabled={state.transactions.length === 0 && state.imports.length === 0}
+            onClick={() => {
+              const n = state.transactions.length;
+              if (
+                confirm(
+                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories, accounts and remembered CSV column mappings are kept. This cannot be undone.`,
+                )
+              ) {
+                update((s) => ({ ...s, transactions: [], imports: [] }));
+                setMsg('Imported data deleted. Rules, categories and accounts were kept.');
+              }
+            }}
+          >
+            Clear imported data (keep rules)
+          </button>
           <button
             className="secondary danger"
             onClick={() => {
