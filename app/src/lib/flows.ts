@@ -1,6 +1,6 @@
 import type { Category, Transaction } from '../types';
 import type { Categorized } from './categorize';
-import { TAX_CATEGORY_ID } from './defaults';
+import { EXPENSES_GROUP_ID, TAX_CATEGORY_ID } from './defaults';
 import { categoryTree, descendantIds, resolveParents } from './hierarchy';
 
 export { TAX_CATEGORY_ID };
@@ -273,9 +273,10 @@ export function monthlySeries(
 }
 
 /**
- * Average monthly expenses (all expense categories, taxes paid from accounts included)
- * over the last `months` months of data, ending with the latest transaction's month.
- * Returns null when there are no transactions.
+ * Average monthly total of the "Expenses" category (everything nested under it included,
+ * taxes and other top-level spending excluded) over the last `months` months of data,
+ * ending with the latest transaction's month.
+ * Returns null when there are no transactions or no "Expenses" category.
  */
 export function averageMonthlyExpenses(
   txs: Transaction[],
@@ -283,10 +284,14 @@ export function averageMonthlyExpenses(
   categories: Category[],
   months = 12,
 ): { monthly: number; months: number } | null {
+  const group =
+    categories.find((c) => c.id === EXPENSES_GROUP_ID) ??
+    categories.find((c) => c.kind === 'expense' && c.name.trim().toLowerCase() === 'expenses');
+  if (!group) return null;
   const keys = monthKeys(txs.map((t) => t.date)).slice(-months);
   if (!keys.length) return null;
   const from = keys[0];
   const recent = txs.filter((t) => t.date.slice(0, 7) >= from);
-  const { expenses } = buildFlows(recent, cats, categories);
-  return { monthly: round(expenses / keys.length), months: keys.length };
+  const total = buildFlows(recent, cats, categories).totals.find((t) => t.category.id === group.id)?.total ?? 0;
+  return { monthly: round(Math.max(0, total) / keys.length), months: keys.length };
 }
