@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from './types';
 import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
+import { averageMonthlyExpenses } from './lib/flows';
 import { Dashboard } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
 import { TransactionsView, UNCAT_FILTER, type TxFilter } from './components/TransactionsView';
@@ -131,6 +132,11 @@ export default function App() {
     [state?.transactions, state?.rules, state?.accounts, validCategories],
   );
 
+  const expenses = useMemo(
+    () => (state ? averageMonthlyExpenses(state.transactions, categorized, state.categories) : null),
+    [state?.transactions, state?.categories, categorized],
+  );
+
   const showTransactions = useCallback(
     (f: Partial<TxFilter>) => {
       setTxFilter({ ...EMPTY_FILTER, ...f });
@@ -185,7 +191,7 @@ export default function App() {
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
         {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}
-        {tab === 'retirement' && <RetirementView />}
+        {tab === 'retirement' && <RetirementView expenses={expenses} />}
         {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} replaceState={setState} />}
       </main>
     </div>

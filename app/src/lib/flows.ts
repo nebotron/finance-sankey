@@ -255,3 +255,22 @@ export function monthlySeries(
     return { month, value: Math.round(value * 100) / 100 };
   });
 }
+
+/**
+ * Average monthly expenses (all expense categories, taxes paid from accounts included)
+ * over the last `months` months of data, ending with the latest transaction's month.
+ * Returns null when there are no transactions.
+ */
+export function averageMonthlyExpenses(
+  txs: Transaction[],
+  cats: Map<string, Categorized>,
+  categories: Category[],
+  months = 12,
+): { monthly: number; months: number } | null {
+  const keys = monthKeys(txs.map((t) => t.date)).slice(-months);
+  if (!keys.length) return null;
+  const from = keys[0];
+  const recent = txs.filter((t) => t.date.slice(0, 7) >= from);
+  const { expenses } = buildFlows(recent, cats, categories);
+  return { monthly: round(expenses / keys.length), months: keys.length };
+}

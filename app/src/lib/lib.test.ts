@@ -351,3 +351,23 @@ describe('monthlySeries with nested categories', () => {
     expect(monthlySeries(txs, cats, DEFAULT_CATEGORIES, { kind: 'category', categoryId: 'expenses' })).toEqual([{ month: '2025-01', value: 140 }]);
   });
 });
+
+describe('averageMonthlyExpenses', () => {
+  it('averages expenses over the last 12 months of data', async () => {
+    const { averageMonthlyExpenses } = await import('./flows');
+    const categories = [
+      { id: 'food', name: 'Food', kind: 'expense' },
+      { id: 'pay', name: 'Pay', kind: 'income' },
+    ] as never[];
+    const txs = [
+      { id: 'old', date: '2024-12-15', amount: -9999 },
+      ...Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, date: `2025-${String(i + 1).padStart(2, '0')}-10`, amount: -1000 })),
+      { id: 'p', date: '2025-06-01', amount: 5000 },
+    ] as never[];
+    const cats = new Map<string, never>(
+      (txs as { id: string; amount: number }[]).map((t) => [t.id, { categoryId: t.amount > 0 ? 'pay' : 'food' } as never]),
+    );
+    expect(averageMonthlyExpenses(txs, cats, categories)).toEqual({ monthly: 1000, months: 12 });
+    expect(averageMonthlyExpenses([], cats, categories)).toBeNull();
+  });
+});

@@ -60,7 +60,7 @@ function safeSleeve(s: Strategy): string {
   return `${fmtPct(s.bondShare)} 10-year Treasuries, ${fmtPct(1 - s.bondShare)} T-bills`;
 }
 
-function RetirementPlanner() {
+function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: number } | null }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), feePct: String(settings.feePct) });
   const [response, setResponse] = useState<WorkerResponse | null>(null);
@@ -299,14 +299,17 @@ function RetirementPlanner() {
               bins={result.histogram}
               total={result.cohorts.length * inputs.years}
               markers={[
-                { label: '10th', value: result.overall.p10 },
+                { label: '5th pct', value: result.overall.p5 },
                 { label: 'Median', value: result.overall.p50 },
-                { label: '90th', value: result.overall.p90 },
+                ...(expenses && expenses.monthly > 0 ? [{ label: 'Current expenses', value: expenses.monthly, accent: true }] : []),
               ]}
             />
             <p className="hint">
               Every month of every simulated retirement, in today's dollars. Withdrawals are set once a year, so each year contributes 12 equal
-              months.
+              months.{' '}
+              {expenses && expenses.monthly > 0
+                ? `Current expenses is your average monthly spending over the last ${expenses.months === 1 ? 'month' : `${expenses.months} months`} of imported transactions.`
+                : 'Import transactions to compare against your current monthly expenses.'}
             </p>
           </section>
 
@@ -543,10 +546,10 @@ class PlannerBoundary extends Component<{ children: ReactNode }, { error: Error 
   }
 }
 
-export function RetirementView() {
+export function RetirementView({ expenses }: { expenses?: { monthly: number; months: number } | null }) {
   return (
     <PlannerBoundary>
-      <RetirementPlanner />
+      <RetirementPlanner expenses={expenses ?? null} />
     </PlannerBoundary>
   );
 }
