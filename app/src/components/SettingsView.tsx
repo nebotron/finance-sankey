@@ -204,6 +204,23 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
           </label>
           <button
             className="secondary danger"
+            disabled={state.transactions.length === 0 && state.imports.length === 0}
+            onClick={() => {
+              const n = state.transactions.length;
+              if (
+                confirm(
+                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories, accounts and remembered CSV column mappings are kept. This cannot be undone.`,
+                )
+              ) {
+                update((s) => ({ ...s, transactions: [], imports: [] }));
+                setMsg('Imported data deleted. Rules, categories and accounts were kept.');
+              }
+            }}
+          >
+            Delete imported data
+          </button>
+          <button
+            className="secondary danger"
             onClick={() => {
               if (confirm('Delete ALL accounts, transactions, rules and categories from this browser? This cannot be undone.')) {
                 replaceState(emptyState());
