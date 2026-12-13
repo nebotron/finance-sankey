@@ -426,8 +426,11 @@ button:disabled {
 .table-meta { font-size: 12px; color: var(--text-secondary); }
 .warn-row { background: var(--error-bg); }
 
-.cat-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cat-cell select { max-width: 210px; }
+.cat-cell { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.cat-cell select { max-width: 170px; min-width: 0; }
+.cat-cell .tag { flex-shrink: 0; }
+.cat-cell .new-category { flex-wrap: nowrap; }
+.cat-cell .new-category input { min-width: 0; width: 120px; }
 .tag {
   font-size: 11px;
   color: var(--text-secondary);
