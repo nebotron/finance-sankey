@@ -12,7 +12,7 @@ import { UNCAT_FILTER, type TxFilter } from './TransactionsView';
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
-  /** Ids of matched transfer pairs (same date, equal and opposite amounts), left out of the totals. */
+  /** Ids of matched transfer pairs (equal and opposite amounts up to 4 days apart), left out of the totals. */
   matchedTransfers: Set<string>;
   onShowTransactions: (f: Partial<TxFilter>) => void;
   onGoImport: () => void;
@@ -152,7 +152,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Tap any part of the diagram to chart it month by month. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded, as are matched pairs (same date, equal and opposite amounts).</p>
+        <p className="hint">Tap any part of the diagram to chart it month by month. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded, as are matched pairs (equal and opposite amounts up to 4 days apart).</p>
       </section>
 
       {selected && target && (

@@ -27,7 +27,7 @@ export const UNCAT_FILTER = '__uncat';
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
-  /** Ids of matched transfer pairs (same date, equal and opposite amounts). */
+  /** Ids of matched transfer pairs (equal and opposite amounts up to 4 days apart). */
   matchedTransfers: Set<string>;
   update: Updater;
   filter: TxFilter;
@@ -211,7 +211,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
             ))}
           </select>
         </label>
-        <label className="field checkbox-field" title="Two transactions on the same date with equal and opposite amounts, e.g. a card payment and its receipt">
+        <label className="field checkbox-field" title="Two transactions up to 4 days apart with equal and opposite amounts, e.g. a card payment and its receipt">
           <span>Matched transfers</span>
           <span className="checkbox-row">
             <input
@@ -305,7 +305,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
                   <td className="desc">
                     {t.description}
                     {matchedTransfers.has(t.id) && (
-                      <span className="tag matched-tag" title="Paired with an equal and opposite transaction on the same date; excluded from totals">
+                      <span className="tag matched-tag" title="Paired with an equal and opposite transaction up to 4 days apart; excluded from totals">
                         matched transfer
                       </span>
                     )}

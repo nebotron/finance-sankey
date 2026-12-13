@@ -204,7 +204,7 @@ export default function App() {
     [state?.transactions, state?.rules, state?.accounts, validCategories],
   );
 
-  // Same-date pairs with equal and opposite amounts: left out of every total.
+  // Pairs with equal and opposite amounts up to 4 days apart: left out of every total.
   const matchedTransfers = useMemo(() => findMatchedTransfers(state?.transactions ?? []), [state?.transactions]);
 
   const expenses = useMemo(

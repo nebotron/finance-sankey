@@ -498,11 +498,11 @@ describe('findMatchedTransfers', () => {
     expect([...m].sort()).toEqual(['in', 'out']);
   });
 
-  it('ignores different dates, same sign, or different amounts', () => {
+  it('ignores dates more than 4 days apart, same sign, or different amounts', () => {
     expect(
       findMatchedTransfers([
         tx('a', '2025-01-05', -500),
-        tx('b', '2025-01-06', 500),
+        tx('b', '2025-01-10', 500),
         tx('c', '2025-01-07', 100),
         tx('d', '2025-01-07', 100),
         tx('e', '2025-01-08', -10),
@@ -514,5 +514,11 @@ describe('findMatchedTransfers', () => {
   it('uses each transaction in at most one pair, preferring other accounts', () => {
     const m = findMatchedTransfers([tx('n1', '2025-01-05', -50, 'chk'), tx('p1', '2025-01-05', 50, 'chk'), tx('p2', '2025-01-05', 50, 'card')]);
     expect([...m].sort()).toEqual(['n1', 'p2']);
+  });
+
+  it('pairs up to 4 days apart, preferring the closest date', () => {
+    expect([...findMatchedTransfers([tx('out', '2025-01-30', -75, 'chk'), tx('in', '2025-02-03', 75, 'card')])].sort()).toEqual(['in', 'out']);
+    const m = findMatchedTransfers([tx('n', '2025-01-05', -75, 'chk'), tx('far', '2025-01-08', 75, 'card'), tx('near', '2025-01-06', 75, 'card')]);
+    expect([...m].sort()).toEqual(['n', 'near']);
   });
 });
