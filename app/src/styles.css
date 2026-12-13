@@ -283,6 +283,22 @@ button:disabled {
   font-size: 13px;
 }
 
+/* Stats (Retirement tiles; .stat-label is also used by the monthly chart) */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.stat {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 18px;
+}
+.stat-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.stat-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.stat-sub { font-size: 12px; color: var(--text-secondary); }
+
 /* Legend */
 .legend {
   list-style: none;
