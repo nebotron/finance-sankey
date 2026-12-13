@@ -40,9 +40,11 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const rightCount = nodes.filter((n) => n.group !== 'income' && n.group !== 'shortfall' && n.group !== 'hub').length;
-  const leftCount = nodes.length - rightCount - 1;
-  const height = Math.max(340, Math.max(rightCount, leftCount) * 46 + TOP + 10);
+  const perColumn = new Map<number, number>();
+  for (const n of nodes) perColumn.set(n.column, (perColumn.get(n.column) ?? 0) + 1);
+  const tallest = Math.max(0, ...perColumn.values());
+  const height = Math.max(340, tallest * 46 + TOP + 24);
+  const minColumn = Math.min(0, ...nodes.map((n) => n.column));
 
   const layout = useMemo(() => {
     if (!nodes.length) return null;
@@ -51,12 +53,14 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
       .nodeWidth(12)
       .nodePadding(30)
       .nodeSort(null)
+      // Place nodes by their position in the category tree, so nested categories line up in columns either side of the hub.
+      .nodeAlign((n) => (n as N).column - minColumn)
       .extent([
         [LABEL_GUTTER, TOP],
-        [width - LABEL_GUTTER, height - 10],
+        [width - LABEL_GUTTER, height - 24],
       ]);
     return gen({ nodes: nodes.map((n) => ({ ...n })), links: links.map((l) => ({ ...l })) });
-  }, [nodes, links, width, height]);
+  }, [nodes, links, width, height, minColumn]);
 
   if (!layout) return null;
   const path = sankeyLinkHorizontal<FlowNode, FlowLink>();
@@ -118,7 +122,7 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
             const y0 = n.y0 ?? 0;
             const y1 = n.y1 ?? 0;
             const isHub = n.id === HUB_ID;
-            const isLeft = !isHub && x0 < width / 2;
+            const isLeft = n.column < 0;
             const clickable = !!n.categoryId && !!onNodeClick;
             const cy = (y0 + y1) / 2;
             const labelX = isLeft ? x0 - 8 : x1 + 8;

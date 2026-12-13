@@ -170,3 +170,92 @@ describe('normalizeState', () => {
     expect(s.imports).toEqual([]);
   });
 });
+
+import { categoryTree, descendantIds, parentOptions, resolveParents } from './hierarchy';
+import type { Category } from '../types';
+
+describe('category hierarchy', () => {
+  const tx = (id: string, amount: number): Transaction => ({ id, accountId: 'a', date: '2025-01-01', description: '', amount });
+
+  it('rolls nested expenses up into their parent and draws parent → child links', () => {
+    const txs = [tx('1', 5000), tx('2', -1000), tx('3', -300), tx('4', -200), tx('5', 50)];
+    const cats = new Map([
+      ['1', { categoryId: 'salary', source: 'rule' as const }],
+      ['2', { categoryId: 'taxes', source: 'rule' as const }],
+      ['3', { categoryId: 'groceries', source: 'rule' as const }],
+      ['4', { categoryId: 'rent', source: 'rule' as const }],
+      ['5', { categoryId: 'groceries', source: 'rule' as const }],
+    ]);
+    const f = buildFlows(txs, cats, DEFAULT_CATEGORIES);
+    expect(f.expenses).toBe(1450);
+    expect(f.net).toBe(3550);
+    const link = (s: string, t: string) => f.links.find((l) => l.source === s && l.target === t)?.value;
+    expect(link('__hub', 'out:expenses')).toBe(450);
+    expect(link('__hub', 'out:taxes')).toBe(1000);
+    expect(link('out:expenses', 'out:groceries')).toBe(250);
+    expect(link('out:expenses', 'out:rent')).toBe(200);
+    expect(link('__hub', 'out:groceries')).toBeUndefined();
+    expect(f.nodes.find((n) => n.id === 'out:groceries')?.column).toBe(2);
+    expect(f.nodes.find((n) => n.id === '__saved')?.column).toBe(1);
+    const exp = f.totals.find((t) => t.category.id === 'expenses')!;
+    expect(exp).toMatchObject({ total: 450, count: 3, ownCount: 0, depth: 0, hasChildren: true });
+  });
+
+  it('nests income categories on the left', () => {
+    const categories: Category[] = [
+      { id: 'work', name: 'Work', kind: 'income' },
+      { id: 'salary', name: 'Salary', kind: 'income', parentId: 'work' },
+      { id: 'bonus', name: 'Bonus', kind: 'income', parentId: 'work' },
+    ];
+    const f = buildFlows(
+      [tx('1', 100), tx('2', 30)],
+      new Map([
+        ['1', { categoryId: 'salary', source: 'rule' as const }],
+        ['2', { categoryId: 'bonus', source: 'rule' as const }],
+      ]),
+      categories,
+    );
+    expect(f.income).toBe(130);
+    expect(f.links.find((l) => l.source === 'in:work')).toMatchObject({ target: '__hub', value: 130 });
+    expect(f.nodes.find((n) => n.id === 'in:salary')?.column).toBe(-2);
+  });
+
+  it('ignores cycles, missing parents and parents of another kind', () => {
+    const categories: Category[] = [
+      { id: 'a', name: 'A', kind: 'expense', parentId: 'b' },
+      { id: 'b', name: 'B', kind: 'expense', parentId: 'a' },
+      { id: 'c', name: 'C', kind: 'expense', parentId: 'nope' },
+      { id: 'd', name: 'D', kind: 'income', parentId: 'c' },
+    ];
+    const p = resolveParents(categories);
+    expect([p.get('a'), p.get('b')].filter(Boolean)).toHaveLength(1);
+    expect(p.get('c')).toBeUndefined();
+    expect(p.get('d')).toBeUndefined();
+    expect(categoryTree(categories)).toHaveLength(4);
+  });
+
+  it('lists descendants and valid parents', () => {
+    expect(descendantIds(DEFAULT_CATEGORIES, 'expenses').has('groceries')).toBe(true);
+    expect(descendantIds(DEFAULT_CATEGORIES, 'expenses').has('taxes')).toBe(false);
+    const opts = parentOptions(DEFAULT_CATEGORIES, 'expenses').map((c) => c.id);
+    expect(opts).toContain('taxes');
+    expect(opts).not.toContain('groceries');
+    expect(opts).not.toContain('salary');
+  });
+
+  it('groups everything but taxes under Expenses when loading older data', () => {
+    const old = DEFAULT_CATEGORIES.filter((c) => c.id !== 'expenses').map(({ parentId: _p, ...c }) => c);
+    old.push({ id: 'kids', name: 'Childcare', kind: 'expense' });
+    const s = normalizeState({ version: 1, categories: old, transactions: [] });
+    expect(s.version).toBe(2);
+    const byId = new Map(s.categories.map((c) => [c.id, c]));
+    expect(byId.get('expenses')?.kind).toBe('expense');
+    expect(byId.get('kids')?.parentId).toBe('expenses');
+    expect(byId.get('uncat-expense')?.parentId).toBe('expenses');
+    expect(byId.get('taxes')?.parentId).toBeUndefined();
+    expect(byId.get('salary')?.parentId).toBeUndefined();
+    // Already-migrated data is left alone, even if the user removed every parent.
+    const flat = normalizeState({ ...s, categories: s.categories.map(({ parentId: _p, ...c }) => c) });
+    expect(flat.categories.some((c) => c.parentId)).toBe(false);
+  });
+});

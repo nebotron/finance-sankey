@@ -1,4 +1,5 @@
 import type { Category, CategoryKind } from '../types';
+import { categoryTree } from '../lib/hierarchy';
 
 const KIND_LABEL: Record<CategoryKind, string> = { income: 'Income', expense: 'Expenses', transfer: 'Excluded (transfers)' };
 
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function CategorySelect({ categories, value, onChange, extra = [], ariaLabel }: Props) {
+  const tree = categoryTree(categories);
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={ariaLabel}>
       {extra.map((o) => (
@@ -20,11 +22,11 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
       ))}
       {(['income', 'expense', 'transfer'] as const).map((kind) => (
         <optgroup key={kind} label={KIND_LABEL[kind]}>
-          {categories
-            .filter((c) => c.kind === kind)
-            .map((c) => (
+          {tree
+            .filter((e) => e.category.kind === kind)
+            .map(({ category: c, depth }) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
               </option>
             ))}
         </optgroup>

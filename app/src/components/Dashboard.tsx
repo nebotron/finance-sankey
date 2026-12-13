@@ -43,7 +43,7 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
   }
 
   const uncategorized = flows.totals.filter((t) => t.category.id === UNCAT_EXPENSE || t.category.id === UNCAT_INCOME);
-  const uncatCount = uncategorized.reduce((a, t) => a + t.count, 0);
+  const uncatCount = uncategorized.reduce((a, t) => a + t.ownCount, 0);
   const savingsRate = flows.income > 0 ? flows.net / flows.income : 0;
 
   const drill = (categoryId: string) => onShowTransactions({ categoryId, from: range.from, to: range.to });
@@ -130,7 +130,7 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Click a category to see its transactions. Transfers and card payments are excluded.</p>
+        <p className="hint">Click a category to see its transactions. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded.</p>
       </section>
 
       <section className="card">
@@ -153,8 +153,8 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
               {flows.totals
                 .filter((t) => t.category.kind === kind)
                 .map((t) => (
-                  <tr key={t.category.id} className="clickable" onClick={() => drill(t.category.id)}>
-                    <td>
+                  <tr key={t.category.id} className={`clickable${t.hasChildren ? ' parent-row' : ''}`} onClick={() => drill(t.category.id)}>
+                    <td style={{ paddingLeft: `${10 + t.depth * 20}px` }}>
                       <button className="link-btn" onClick={(e) => { e.stopPropagation(); drill(t.category.id); }}>
                         {t.category.name}
                       </button>

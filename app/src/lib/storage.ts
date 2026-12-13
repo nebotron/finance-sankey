@@ -1,6 +1,6 @@
 import { get, set, del } from 'idb-keyval';
-import type { AppState } from '../types';
-import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, emptyState } from './defaults';
+import type { AppState, Category } from '../types';
+import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
 
 const KEY = 'finance-sankey/state-v1';
 
@@ -10,7 +10,7 @@ export function normalizeState(raw: unknown): AppState {
   if (!raw || typeof raw !== 'object') return base;
   const s = raw as Partial<AppState>;
   const state: AppState = {
-    version: 1,
+    version: 2,
     accounts: Array.isArray(s.accounts) ? s.accounts : [],
     // Categories come only from rules: drop per-transaction overrides saved by older versions.
     transactions: Array.isArray(s.transactions)
@@ -30,7 +30,28 @@ export function normalizeState(raw: unknown): AppState {
       state.categories.push({ ...DEFAULT_CATEGORIES.find((c) => c.id === id)! });
     }
   }
+  if (typeof s.version !== 'number' || s.version < 2) state.categories = addExpensesGroup(state.categories);
   return state;
+}
+
+/**
+ * Data saved before categories could be nested gets an "Expenses" parent holding
+ * every expense category except taxes, so the diagram shows income → taxes /
+ * expenses / saved. Users can rearrange or remove it under Data & categories.
+ */
+function addExpensesGroup(categories: Category[]): Category[] {
+  if (categories.some((c) => c.parentId)) return categories;
+  const group: Category = { id: EXPENSES_GROUP_ID, name: 'Expenses', kind: 'expense' };
+  let out = categories;
+  if (!out.some((c) => c.id === EXPENSES_GROUP_ID)) {
+    const at = out.findIndex((c) => c.id === TAX_CATEGORY_ID);
+    out = at >= 0 ? [...out.slice(0, at + 1), group, ...out.slice(at + 1)] : [...out, group];
+  } else if (out.find((c) => c.id === EXPENSES_GROUP_ID)!.kind !== 'expense') {
+    return categories;
+  }
+  return out.map((c) =>
+    c.kind === 'expense' && c.id !== EXPENSES_GROUP_ID && c.id !== TAX_CATEGORY_ID ? { ...c, parentId: EXPENSES_GROUP_ID } : c,
+  );
 }
 
 /** Throws if storage can't be read, so callers never mistake a failure for "no data". */

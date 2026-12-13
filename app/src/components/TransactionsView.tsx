@@ -6,6 +6,7 @@ import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect } from './CategorySelect';
 import { suggestPattern } from '../lib/suggest';
+import { descendantIds } from '../lib/hierarchy';
 
 export interface TxFilter {
   search: string;
@@ -64,6 +65,12 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
     [state.transactions, needle, filter.accountId],
   );
 
+  // Filtering by a parent category includes everything nested under it.
+  const filterIds = useMemo(
+    () => (filter.categoryId && filter.categoryId !== UNCAT_FILTER ? descendantIds(state.categories, filter.categoryId) : null),
+    [state.categories, filter.categoryId],
+  );
+
   const rows = useMemo(() => {
     const out = searchMatches.filter((t) => {
       if (!inRange(t.date, range)) return false;
@@ -71,11 +78,11 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
       if (!filter.categoryId) return true;
       const c = categorized.get(t.id)?.categoryId;
       if (filter.categoryId === UNCAT_FILTER) return c === UNCAT_EXPENSE || c === UNCAT_INCOME;
-      return c === filter.categoryId;
+      return !!c && !!filterIds?.has(c);
     });
     out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     return out;
-  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to]);
+  }, [searchMatches, categorized, filter.categoryId, filterIds, filter.importId, range.from, range.to]);
 
   const ruleMatches = useMemo(
     () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),

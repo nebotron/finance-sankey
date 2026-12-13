@@ -352,6 +352,8 @@ button:disabled {
 .node.clickable:hover .name { text-decoration: underline; }
 .node:focus { outline: none; }
 .label { pointer-events: none; }
+/* Halo keeps labels of nested (middle-column) nodes readable over the flows behind them. */
+.label tspan { paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
 .label .name { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
 .label .value { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 
@@ -550,3 +552,6 @@ button:disabled {
 .tag.rule-tag { cursor: pointer; }
 .tag.rule-tag:hover { color: var(--accent); border-color: var(--accent); }
 .empty-row { text-align: center; padding: 24px; }
+
+.table .parent-row td:first-child { font-weight: 600; }
+.parent-select { width: 12rem; }

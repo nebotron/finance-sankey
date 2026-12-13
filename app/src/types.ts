@@ -50,6 +50,11 @@ export interface Category {
   id: string;
   name: string;
   kind: CategoryKind;
+  /**
+   * Optional parent category of the same kind. Parents roll up their children in
+   * the diagram, e.g. an "Expenses" category holding everything but taxes.
+   */
+  parentId?: string;
 }
 
 /** 'any' | an AccountType | `acct:<accountId>` */
@@ -77,7 +82,8 @@ export interface ColumnMapping {
 }
 
 export interface AppState {
-  version: 1;
+  /** 2 added category hierarchy (Category.parentId). */
+  version: 2;
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];

@@ -4,6 +4,7 @@ import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { BUILTIN_CATEGORY_IDS, emptyState, uid } from '../lib/defaults';
 import { normalizeState } from '../lib/storage';
+import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
 
 interface Props {
   state: AppState;
@@ -15,6 +16,9 @@ interface Props {
 export function SettingsView({ state, categorized, update, replaceState }: Props) {
   const [newCat, setNewCat] = useState('');
   const [newKind, setNewKind] = useState<CategoryKind>('expense');
+  const [newParent, setNewParent] = useState('');
+  const tree = useMemo(() => categoryTree(state.categories), [state.categories]);
+  const parents = useMemo(() => resolveParents(state.categories), [state.categories]);
   const [msg, setMsg] = useState<string | null>(null);
 
   const txCount = useMemo(() => {
@@ -52,10 +56,25 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
   const deleteCategory = (id: string) => {
     update((s) => ({
       ...s,
-      categories: s.categories.filter((c) => c.id !== id),
+      // Children move up to the deleted category's parent.
+      categories: s.categories
+        .filter((c) => c.id !== id)
+        .map((c) => (c.parentId === id ? { ...c, parentId: resolveParents(s.categories).get(id) } : c)),
       rules: s.rules.filter((r) => r.categoryId !== id),
     }));
   };
+
+  const setKind = (id: string, kind: CategoryKind) =>
+    update((s) => ({
+      ...s,
+      // A parent must have the same kind, so changing the kind detaches the category from its parent and children.
+      categories: s.categories.map((x) =>
+        x.id === id ? { ...x, kind, parentId: undefined } : x.parentId === id ? { ...x, parentId: undefined } : x,
+      ),
+    }));
+
+  const setParent = (id: string, parentId: string) =>
+    update((s) => ({ ...s, categories: s.categories.map((x) => (x.id === id ? { ...x, parentId: parentId || undefined } : x)) }));
 
   return (
     <div className="settings">
@@ -115,7 +134,8 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         <p className="muted">
           <strong>Income</strong> categories feed the left side of the diagram, <strong>expense</strong> categories the right. Categories
           marked <strong>excluded</strong> (card payments, moves between your own accounts, buying/selling investments) are left out so money
-          isn't counted twice.
+          isn't counted twice. Give a category a <strong>parent</strong> to nest it: the diagram shows the parent as one flow that
+          splits into its children, e.g. Income → Taxes, Expenses (→ Rent, Groceries…) and Saved.
         </p>
         <div className="filters">
           <label className="field grow">
@@ -124,17 +144,37 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
           </label>
           <label className="field">
             <span>Type</span>
-            <select value={newKind} onChange={(e) => setNewKind(e.target.value as CategoryKind)}>
+            <select
+              value={newKind}
+              onChange={(e) => {
+                setNewKind(e.target.value as CategoryKind);
+                setNewParent('');
+              }}
+            >
               <option value="income">Income</option>
               <option value="expense">Expense</option>
               <option value="transfer">Excluded</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Parent</span>
+            <select value={newParent} onChange={(e) => setNewParent(e.target.value)}>
+              <option value="">None (top level)</option>
+              {tree
+                .filter((e) => e.category.kind === newKind)
+                .map(({ category: c, depth }) => (
+                  <option key={c.id} value={c.id}>
+                    {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
+                  </option>
+                ))}
             </select>
           </label>
           <button
             className="primary"
             disabled={!newCat.trim()}
             onClick={() => {
-              update((s) => ({ ...s, categories: [...s.categories, { id: uid('cat'), name: newCat.trim(), kind: newKind }] }));
+              const cat = { id: uid('cat'), name: newCat.trim(), kind: newKind, ...(newParent ? { parentId: newParent } : {}) };
+              update((s) => ({ ...s, categories: [...s.categories, cat] }));
               setNewCat('');
             }}
           >
@@ -143,9 +183,9 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         </div>
         <table className="table">
           <tbody>
-            {state.categories.map((c) => (
-              <tr key={c.id}>
-                <td>
+            {tree.map(({ category: c, depth, hasChildren }) => (
+              <tr key={c.id} className={hasChildren ? 'parent-row' : undefined}>
+                <td style={{ paddingLeft: `${10 + depth * 20}px` }}>
                   <input
                     value={c.name}
                     aria-label="Category name"
@@ -157,13 +197,21 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                     value={c.kind}
                     aria-label="Category type"
                     disabled={BUILTIN_CATEGORY_IDS.has(c.id)}
-                    onChange={(e) =>
-                      update((s) => ({ ...s, categories: s.categories.map((x) => (x.id === c.id ? { ...x, kind: e.target.value as CategoryKind } : x)) }))
-                    }
+                    onChange={(e) => setKind(c.id, e.target.value as CategoryKind)}
                   >
                     <option value="income">Income</option>
                     <option value="expense">Expense</option>
                     <option value="transfer">Excluded</option>
+                  </select>
+                </td>
+                <td>
+                  <select className="parent-select" value={parents.get(c.id) ?? ''} aria-label="Parent category" onChange={(e) => setParent(c.id, e.target.value)}>
+                    <option value="">No parent</option>
+                    {parentOptions(state.categories, c.id).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        in {p.name}
+                      </option>
+                    ))}
                   </select>
                 </td>
                 <td className="num muted">{catCount.get(c.id) ?? 0} transactions</td>
@@ -175,7 +223,8 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                       className="secondary danger"
                       onClick={() => {
                         const n = state.rules.filter((r) => r.categoryId === c.id).length;
-                        if (confirm(`Delete "${c.name}"? ${n} rule${n === 1 ? '' : 's'} using it will be removed too.`)) deleteCategory(c.id);
+                        const kidsNote = hasChildren ? ' Categories nested under it move up a level.' : '';
+                        if (confirm(`Delete "${c.name}"? ${n} rule${n === 1 ? '' : 's'} using it will be removed too.${kidsNote}`)) deleteCategory(c.id);
                       }}
                     >
                       Delete
