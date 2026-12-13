@@ -153,30 +153,27 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
         </div>
       </section>
 
-      <div className="stats">
-            <div className="stat">
-              <div className="stat-label">Year-1 monthly withdrawal</div>
-              <div className="stat-value">{fmtMoney(result.firstYearMonthly)}</div>
-              <div className="stat-sub">{fmtPct((result.firstYearMonthly * 12) / inputs.initial)} of the portfolio this year</div>
+          <section className="card">
+            <div className="card-head">
+              <h2>Distribution of monthly withdrawals</h2>
             </div>
-            <div className="stat">
-              <div className="stat-label">Typical month (median)</div>
-              <div className="stat-value">{fmtMoney(result.overall.p50)}</div>
-              <div className="stat-sub">
-                Middle half: {fmtMoney(result.overall.p25)} – {fmtMoney(result.overall.p75)}
-              </div>
-            </div>
-            <div className="stat">
-              <div className="stat-label">Bad case (10th percentile)</div>
-              <div className="stat-value">{fmtMoney(result.overall.p10)}</div>
-              <div className="stat-sub">9 in 10 months paid more than this</div>
-            </div>
-            <div className="stat">
-              <div className="stat-label">Worst month in history</div>
-              <div className="stat-value">{fmtMoney(result.overall.min)}</div>
-              <div className="stat-sub">Lowest of {(result.cohorts.length * inputs.years * 12).toLocaleString()} simulated months</div>
-            </div>
-          </div>
+            <Histogram
+              bins={result.histogram}
+              total={result.cohorts.length * inputs.years}
+              markers={[
+                { label: '5th pct', value: result.overall.p5 },
+                { label: 'Median', value: result.overall.p50 },
+                ...(expenses && expenses.monthly > 0 ? [{ label: 'Current expenses', value: expenses.monthly, accent: true }] : []),
+              ]}
+            />
+            <p className="hint">
+              Every month of every simulated retirement, in today's dollars. Withdrawals are set once a year, so each year contributes 12 equal
+              months.{' '}
+              {expenses && expenses.monthly > 0
+                ? `Current expenses is the monthly average of your “Expenses” category over the last ${expenses.months === 1 ? 'month' : `${expenses.months} months`} of imported transactions.`
+                : 'Import transactions to compare against your current monthly expenses.'}
+            </p>
+          </section>
 
           <section className="card">
             <div className="card-head">
@@ -224,28 +221,6 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
             <FanChart bands={result.byYear} highlight={cohort?.monthly} highlightLabel={cohort ? `Retired in ${cohort.startYear}` : undefined} />
             <p className="hint">
               Each band shows the spread across {result.cohorts.length} retirements, one starting in each year from {FIRST_YEAR} to {LAST_YEAR}.
-            </p>
-          </section>
-
-          <section className="card">
-            <div className="card-head">
-              <h2>Distribution of monthly withdrawals</h2>
-            </div>
-            <Histogram
-              bins={result.histogram}
-              total={result.cohorts.length * inputs.years}
-              markers={[
-                { label: '5th pct', value: result.overall.p5 },
-                { label: 'Median', value: result.overall.p50 },
-                ...(expenses && expenses.monthly > 0 ? [{ label: 'Current expenses', value: expenses.monthly, accent: true }] : []),
-              ]}
-            />
-            <p className="hint">
-              Every month of every simulated retirement, in today's dollars. Withdrawals are set once a year, so each year contributes 12 equal
-              months.{' '}
-              {expenses && expenses.monthly > 0
-                ? `Current expenses is the monthly average of your “Expenses” category over the last ${expenses.months === 1 ? 'month' : `${expenses.months} months`} of imported transactions.`
-                : 'Import transactions to compare against your current monthly expenses.'}
             </p>
           </section>
 
