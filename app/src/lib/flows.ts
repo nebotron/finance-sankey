@@ -107,3 +107,77 @@ export function buildFlows(
 
   return { income, expenses, taxes, net, totals, transferCount, nodes, links };
 }
+
+/** What a tapped part of the Sankey measures, for the month-by-month chart. */
+export type SeriesTarget =
+  | { kind: 'category'; categoryId: string }
+  | { kind: 'hub' }
+  | { kind: 'saved' }
+  | { kind: 'shortfall' };
+
+/** Maps a Sankey node id (or a link's non-hub end) to the series it represents. */
+export function seriesTargetFor(nodeId: string): SeriesTarget | null {
+  if (nodeId === HUB_ID) return { kind: 'hub' };
+  if (nodeId === '__saved') return { kind: 'saved' };
+  if (nodeId === '__shortfall') return { kind: 'shortfall' };
+  const m = /^(?:in|out):(.+)$/.exec(nodeId);
+  return m ? { kind: 'category', categoryId: m[1] } : null;
+}
+
+/** Every YYYY-MM from the earliest to the latest date, inclusive. */
+export function monthKeys(dates: string[]): string[] {
+  if (!dates.length) return [];
+  let min = dates[0];
+  let max = dates[0];
+  for (const d of dates) {
+    if (d < min) min = d;
+    if (d > max) max = d;
+  }
+  let [y, m] = min.split('-').map(Number);
+  const [y2, m2] = max.split('-').map(Number);
+  const out: string[] = [];
+  while (y < y2 || (y === y2 && m <= m2)) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`);
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+  }
+  return out;
+}
+
+export interface MonthPoint {
+  month: string;
+  value: number;
+}
+
+/**
+ * Value of one Sankey element for each month in the range. Category values can
+ * go negative (refunds exceeding spending); "Saved" and "From savings" are the
+ * signed monthly net, so a month that went the other way shows below zero.
+ */
+export function monthlySeries(
+  txs: Transaction[],
+  cats: Map<string, Categorized>,
+  categories: Category[],
+  target: SeriesTarget,
+): MonthPoint[] {
+  const months = monthKeys(txs.map((t) => t.date));
+  const byMonth = new Map<string, Transaction[]>(months.map((m) => [m, []]));
+  for (const tx of txs) byMonth.get(tx.date.slice(0, 7))?.push(tx);
+  const kindOf = new Map(categories.map((c) => [c.id, c.kind]));
+  return months.map((month) => {
+    const list = byMonth.get(month)!;
+    let value: number;
+    if (target.kind === 'category') {
+      const sign = kindOf.get(target.categoryId) === 'income' ? 1 : -1;
+      value = 0;
+      for (const tx of list) if (cats.get(tx.id)?.categoryId === target.categoryId) value += sign * tx.amount;
+    } else {
+      const f = buildFlows(list, cats, categories);
+      value = target.kind === 'hub' ? Math.max(f.income, f.expenses) : target.kind === 'saved' ? f.net : -f.net;
+    }
+    return { month, value: Math.round(value * 100) / 100 };
+  });
+}

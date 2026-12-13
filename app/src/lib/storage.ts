@@ -12,10 +12,18 @@ export function normalizeState(raw: unknown): AppState {
   const state: AppState = {
     version: 1,
     accounts: Array.isArray(s.accounts) ? s.accounts : [],
-    transactions: Array.isArray(s.transactions) ? s.transactions : [],
+    // Categories come only from rules: drop per-transaction overrides saved by older versions.
+    transactions: Array.isArray(s.transactions)
+      ? s.transactions.map((t) => {
+          if (!('override' in t)) return t;
+          const { override: _ignored, ...rest } = t as typeof t & { override?: string };
+          return rest;
+        })
+      : [],
     categories: Array.isArray(s.categories) && s.categories.length ? s.categories : base.categories,
     rules: Array.isArray(s.rules) ? s.rules : base.rules,
     mappings: s.mappings && typeof s.mappings === 'object' ? s.mappings : {},
+    imports: Array.isArray(s.imports) ? s.imports : [],
   };
   for (const id of BUILTIN_CATEGORY_IDS) {
     if (!state.categories.some((c) => c.id === id)) {
@@ -25,13 +33,9 @@ export function normalizeState(raw: unknown): AppState {
   return state;
 }
 
+/** Throws if storage can't be read, so callers never mistake a failure for "no data". */
 export async function loadState(): Promise<AppState> {
-  try {
-    return normalizeState(await get(KEY));
-  } catch (err) {
-    console.error('Failed to load saved data', err);
-    return emptyState();
-  }
+  return normalizeState(await get(KEY));
 }
 
 export async function saveState(state: AppState): Promise<void> {

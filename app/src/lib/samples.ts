@@ -1,5 +1,6 @@
 import type { AccountType, AppState } from '../types';
-import { applyMapping, guessMapping, parseCsvText, toTransactions } from './csv';
+import { applyMapping, guessMapping, parseCsvText } from './csv';
+import { applyImport } from './imports';
 import { uid } from './defaults';
 
 const SAMPLES: { file: string; name: string; type: AccountType }[] = [
@@ -18,18 +19,16 @@ export async function loadSampleData(): Promise<(s: AppState) => AppState> {
     }),
   );
   return (state) => {
-    const accounts = [...state.accounts];
-    const have = new Set(state.transactions.map((t) => t.id));
-    const transactions = [...state.transactions];
+    let next = state;
     for (const f of files) {
-      let acct = accounts.find((a) => a.name === f.name);
+      let acct = next.accounts.find((a) => a.name === f.name);
       if (!acct) {
         acct = { id: uid('acct'), name: f.name, type: f.type };
-        accounts.push(acct);
+        next = { ...next, accounts: [...next.accounts, acct] };
       }
-      const { rows } = applyMapping(f.rows, guessMapping(f.rows, f.type));
-      for (const t of toTransactions(rows, acct.id)) if (!have.has(t.id)) transactions.push(t);
+      const { rows, skipped } = applyMapping(f.rows, guessMapping(f.rows, f.type));
+      next = applyImport(next, { fileName: f.file, source: 'sample', accountId: acct.id, rows, skipped }).state;
     }
-    return { ...state, accounts, transactions };
+    return next;
   };
 }

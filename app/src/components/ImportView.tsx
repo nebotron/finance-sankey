@@ -2,14 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountType, AppState, ColumnMapping } from '../types';
 import type { Updater } from '../App';
 import { applyMapping, guessMapping, headerSignature, parseCsvText, toTransactions } from '../lib/csv';
+import { applyImport } from '../lib/imports';
 import { uid } from '../lib/defaults';
 import { loadSampleData } from '../lib/samples';
+import { ImportHistory } from './ImportHistory';
+import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
 
 interface Props {
   state: AppState;
   update: Updater;
   onDone: () => void;
+  onShowTransactions: (f: Partial<TxFilter>) => void;
 }
 
 interface PendingFile {
@@ -30,7 +34,7 @@ function guessType(name: string): AccountType {
   return 'credit';
 }
 
-export function ImportView({ state, update, onDone }: Props) {
+export function ImportView({ state, update, onDone, onShowTransactions }: Props) {
   const [queue, setQueue] = useState<PendingFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -126,6 +130,8 @@ export function ImportView({ state, update, onDone }: Props) {
           }}
         />
       )}
+
+      <ImportHistory state={state} update={update} onShowTransactions={onShowTransactions} />
     </div>
   );
 }
@@ -177,20 +183,14 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
   const doImport = () => {
     const sig = headerSignature(header);
     onImport(`${file.name}: ${txs.length - dupes} new transactions${dupes ? `, ${dupes} duplicates skipped` : ''}`, (s) => {
-      let accounts = s.accounts;
+      let next = s;
       let id = accountId;
       if (accountId === '__new') {
         id = uid('acct');
-        accounts = [...accounts, { id, name: newName.trim() || baseName, type: newType }];
+        next = { ...next, accounts: [...next.accounts, { id, name: newName.trim() || baseName, type: newType }] };
       }
-      const fresh = toTransactions(parsed.rows, id);
-      const have = new Set(s.transactions.map((t) => t.id));
-      return {
-        ...s,
-        accounts,
-        transactions: [...s.transactions, ...fresh.filter((t) => !have.has(t.id))],
-        mappings: { ...s.mappings, [sig]: mapping },
-      };
+      next = applyImport(next, { fileName: file.name, source: 'file', accountId: id, rows: parsed.rows, skipped: parsed.skipped }).state;
+      return { ...next, mappings: { ...next.mappings, [sig]: mapping } };
     });
   };
 

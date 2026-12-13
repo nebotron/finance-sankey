@@ -11,7 +11,18 @@ interface Props {
   nodes: FlowNode[];
   links: FlowLink[];
   income: number;
-  onNodeClick?: (categoryId: string) => void;
+  /** Called when a node or link is tapped, with the element's key and display info. */
+  onSelect?: (sel: SankeySelection) => void;
+  selectedKey?: string | null;
+}
+
+export interface SankeySelection {
+  /** Node id, or `source->target` for a link. */
+  key: string;
+  /** The node whose values the selection represents (a link's non-hub end). */
+  nodeId: string;
+  title: string;
+  group: FlowGroup;
 }
 
 interface Tip {
@@ -26,11 +37,12 @@ interface Tip {
 const LABEL_GUTTER = 170;
 const TOP = 30;
 
-export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
+export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const [tip, setTip] = useState<Tip | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hoverState, setHover] = useState<string | null>(null);
+  const hover = hoverState ?? selectedKey;
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -96,13 +108,17 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
             const s = l.source as N;
             const t = l.target as N;
             const key = `${s.id}->${t.id}`;
+            const other = s.id === HUB_ID ? t : s;
+            const select = () =>
+              onSelect?.({ key, nodeId: other.id, title: `${s.name} → ${t.name}`, group: l.group });
             const dim = hover !== null && hover !== key && s.id !== hover && t.id !== hover;
             return (
               <path
                 key={key}
                 d={path(l) ?? undefined}
-                className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}`}
+                className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}${onSelect ? ' clickable' : ''}`}
                 strokeWidth={Math.max(1.5, l.width ?? 1)}
+                onClick={select}
                 onPointerMove={(e) => {
                   setHover(key);
                   showTip(e, { value: l.value, title: `${s.name} → ${t.name}`, detail: `${pctOfIncome(l.value)} of income`, group: l.group });
@@ -119,7 +135,8 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
             const y1 = n.y1 ?? 0;
             const isHub = n.id === HUB_ID;
             const isLeft = !isHub && x0 < width / 2;
-            const clickable = !!n.categoryId && !!onNodeClick;
+            const clickable = !!onSelect;
+            const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
             const cy = (y0 + y1) / 2;
             const labelX = isLeft ? x0 - 8 : x1 + 8;
             return (
@@ -138,11 +155,11 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
                   showTip(e, nodeTip(n));
                 }}
                 onBlur={hideTip}
-                onClick={() => clickable && onNodeClick!(n.categoryId!)}
+                onClick={select}
                 onKeyDown={(e) => {
                   if (clickable && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
-                    onNodeClick!(n.categoryId!);
+                    select();
                   }
                 }}
               >

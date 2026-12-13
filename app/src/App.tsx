@@ -31,26 +31,49 @@ export default function App() {
   const [tab, setTabState] = useState<Tab>(initialTab);
   const [txFilter, setTxFilter] = useState<TxFilter>({ search: '', categoryId: '', accountId: '' });
   const [saveError, setSaveError] = useState<string | null>(null);
-  const loaded = useRef(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** The state as last loaded or saved; used to skip redundant writes. */
+  const persisted = useRef<AppState | null>(null);
+  const saving = useRef(false);
+  const pending = useRef<AppState | null>(null);
 
   useEffect(() => {
-    loadState().then((s) => {
-      setState(s);
-      loaded.current = true;
-      if (!s.transactions.length) setTabState((t) => (t === 'dashboard' ? 'import' : t));
-    });
+    loadState()
+      .then((s) => {
+        persisted.current = s;
+        setState(s);
+        if (!s.transactions.length) setTabState((t) => (t === 'dashboard' ? 'import' : t));
+      })
+      .catch((e) => {
+        // Never fall back to empty data here: saving it would overwrite what's stored.
+        setLoadError(String(e?.message ?? e));
+      });
     requestPersistence();
   }, []);
 
-  // Persist (debounced) whenever state changes after the initial load.
+  // Persist every change right away (not debounced), so closing the tab just after
+  // an import or a rule change doesn't lose it. Writes are serialized; if changes
+  // arrive while a write is in flight, only the newest state is written next.
   useEffect(() => {
-    if (!state || !loaded.current) return;
-    const t = setTimeout(() => {
-      saveState(state)
-        .then(() => setSaveError(null))
-        .catch((e) => setSaveError(String(e?.message ?? e)));
-    }, 250);
-    return () => clearTimeout(t);
+    if (!state || state === persisted.current) return;
+    pending.current = state;
+    if (saving.current) return;
+    const flush = async () => {
+      saving.current = true;
+      while (pending.current) {
+        const next = pending.current;
+        pending.current = null;
+        try {
+          await saveState(next);
+          persisted.current = next;
+          setSaveError(null);
+        } catch (e) {
+          setSaveError(String((e as Error)?.message ?? e));
+        }
+      }
+      saving.current = false;
+    };
+    flush();
   }, [state]);
 
   useEffect(() => {
@@ -81,6 +104,13 @@ export default function App() {
     [setTab],
   );
 
+  if (loadError) {
+    return (
+      <div className="loading">
+        Couldn't read your saved data from this browser ({loadError}). Nothing was changed. Try reloading the page.
+      </div>
+    );
+  }
   if (!state) {
     return <div className="loading">Loading your local data…</div>;
   }
@@ -119,7 +149,7 @@ export default function App() {
           <TransactionsView state={state} categorized={categorized} update={update} filter={txFilter} setFilter={setTxFilter} />
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
-        {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} />}
+        {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}
         {tab === 'retirement' && <RetirementView />}
         {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} replaceState={setState} />}
       </main>

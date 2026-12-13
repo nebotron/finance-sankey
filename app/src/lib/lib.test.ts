@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyMapping, guessMapping, parseAmount, parseCsvText, parseDate, toTransactions } from './csv';
 import { categorize } from './categorize';
-import { buildFlows } from './flows';
+import { buildFlows, monthKeys, monthlySeries, seriesTargetFor } from './flows';
 import { DEFAULT_CATEGORIES, defaultRules, UNCAT_EXPENSE } from './defaults';
-import type { Account, Rule, Transaction } from '../types';
+import type { Account, AppState, Rule, Transaction } from '../types';
 
 describe('parseAmount', () => {
   it.each([
@@ -83,11 +83,10 @@ describe('categorize', () => {
     expect(categorize(tx('YOU BOUGHT VTI', -1000, 'brk'), rules, accounts).categoryId).toBe('investments');
     expect(categorize(tx('SOLD OUT CONCERT', -80, 'cc'), rules, accounts).categoryId).toBe(UNCAT_EXPENSE);
   });
-  it('respects direction and overrides', () => {
+  it('respects direction', () => {
     const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent', scope: 'any', direction: 'out' }];
     expect(categorize(tx('VENMO', -100), r, accounts).categoryId).toBe('rent');
     expect(categorize(tx('VENMO', 100), r, accounts).source).toBe('default');
-    expect(categorize({ ...tx('VENMO', -100), override: 'travel' }, r, accounts).categoryId).toBe('travel');
   });
 });
 
@@ -115,5 +114,124 @@ describe('buildFlows', () => {
     expect(f.transferCount).toBe(1);
     const saved = f.links.find((l) => l.target === '__saved');
     expect(saved?.value).toBe(3750);
+  });
+});
+
+import { suggestPattern } from './suggest';
+
+describe('suggestPattern', () => {
+  it.each([
+    ['TRADER JOE S #552', 'trader joe s'],
+    ['ACME CORP 12345 PAYROLL', 'acme corp'],
+    ['AMAZON MKTPL*2K4', 'amazon'],
+    ['SQ *BLUE BOTTLE COFFEE', 'sq *blue bottle'],
+    ['YOU BOUGHT · VTI · VANGUARD TOTAL STOCK MKT ETF', 'you bought'],
+    ['VENMO PAYMENT 1029384 DINNER', 'venmo payment'],
+    ['12/03 CHECK 1043', 'check'],
+  ])('%s → %s', (desc, expected) => {
+    const p = suggestPattern(desc);
+    expect(p).toBe(expected);
+    expect(desc.toLowerCase()).toContain(p);
+  });
+});
+
+import { applyImport, describeRange, forgetImport, moveImport, undoImport } from './imports';
+import { emptyState } from './defaults';
+
+describe('import history', () => {
+  it('records counts, dedupes on re-import, and undo removes only that import', () => {
+    let s: AppState = { ...emptyState(), accounts: [{ id: 'a', name: 'Card', type: 'credit' }] };
+    const rows = [
+      { date: '2026-01-02', description: 'X', amount: -10 },
+      { date: '2026-01-05', description: 'Y', amount: 25 },
+    ];
+    const first = applyImport(s, { fileName: 'jan.csv', source: 'file', accountId: 'a', rows, skipped: 2 });
+    s = first.state;
+    expect(first.record).toMatchObject({ fileName: 'jan.csv', accountName: 'Card', rows: 2, added: 2, duplicates: 0, skipped: 2, dateFrom: '2026-01-02', dateTo: '2026-01-05', net: 15 });
+
+    const more = [...rows, { date: '2026-02-01', description: 'Z', amount: -4 }];
+    const second = applyImport(s, { fileName: 'jan-feb.csv', source: 'file', accountId: 'a', rows: more, skipped: 0 });
+    s = second.state;
+    expect(second.record).toMatchObject({ added: 1, duplicates: 2, net: -4 });
+    expect(s.imports.map((r) => r.fileName)).toEqual(['jan-feb.csv', 'jan.csv']);
+
+    s = undoImport(s, first.record.id);
+    expect(s.transactions.map((t) => t.description)).toEqual(['Z']);
+    expect(s.imports.find((r) => r.id === first.record.id)?.removedAt).toBeTruthy();
+  });
+});
+
+import { normalizeState } from './storage';
+
+describe('normalizeState', () => {
+  it('drops manual category overrides saved by older versions', () => {
+    const s = normalizeState({ transactions: [{ id: '1', accountId: 'a', date: '2026-01-01', description: 'X', amount: -1, override: 'travel' }] });
+    expect(s.transactions[0]).not.toHaveProperty('override');
+    expect(s.imports).toEqual([]);
+  });
+});
+
+describe('monthlySeries', () => {
+  const txs: Transaction[] = [
+    { id: '1', accountId: 'a', date: '2025-01-01', description: '', amount: 5000 },
+    { id: '2', accountId: 'a', date: '2025-01-15', description: '', amount: -300 },
+    { id: '3', accountId: 'a', date: '2025-03-02', description: '', amount: -6000 },
+    { id: '4', accountId: 'a', date: '2025-03-09', description: '', amount: 40 },
+  ];
+  const cats = new Map([
+    ['1', { categoryId: 'salary', source: 'rule' as const }],
+    ['2', { categoryId: 'shopping', source: 'rule' as const }],
+    ['3', { categoryId: 'shopping', source: 'rule' as const }],
+    ['4', { categoryId: 'shopping', source: 'rule' as const }],
+  ]);
+
+  it('fills every month in the range, including empty ones', () => {
+    expect(monthKeys(['2024-11-30', '2025-02-01'])).toEqual(['2024-11', '2024-12', '2025-01', '2025-02']);
+  });
+
+  it('charts a category, the hub and the signed net', () => {
+    const shop = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('out:shopping')!);
+    expect(shop).toEqual([
+      { month: '2025-01', value: 300 },
+      { month: '2025-02', value: 0 },
+      { month: '2025-03', value: 5960 },
+    ]);
+    const hub = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__hub')!);
+    expect(hub.map((p) => p.value)).toEqual([5000, 0, 5960]);
+    const saved = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__saved')!);
+    expect(saved.map((p) => p.value)).toEqual([4700, 0, -5960]);
+  });
+});
+
+describe('moveImport and forgetImport', () => {
+  it('moves an import to another account, dropping duplicates there', () => {
+    let s: AppState = {
+      ...emptyState(),
+      accounts: [
+        { id: 'a', name: 'Card', type: 'credit' },
+        { id: 'b', name: 'Checking', type: 'bank' },
+      ],
+    };
+    const rows = [
+      { date: '2026-01-02', description: 'X', amount: -10 },
+      { date: '2026-01-05', description: 'Y', amount: 25 },
+    ];
+    s = applyImport(s, { fileName: 'b.csv', source: 'file', accountId: 'b', rows: rows.slice(0, 1), skipped: 0 }).state;
+    const wrong = applyImport(s, { fileName: 'a.csv', source: 'file', accountId: 'a', rows, skipped: 0 });
+    const res = moveImport(wrong.state, wrong.record.id, 'b');
+    expect(res).toMatchObject({ moved: 1, duplicates: 1 });
+    expect(res.state.transactions.every((t) => t.accountId === 'b')).toBe(true);
+    expect(res.state.transactions).toHaveLength(2);
+    expect(res.state.imports.find((r) => r.id === wrong.record.id)).toMatchObject({ accountId: 'b', accountName: 'Checking' });
+
+    const undone = undoImport(res.state, wrong.record.id);
+    expect(forgetImport(undone, wrong.record.id).imports.map((r) => r.fileName)).toEqual(['b.csv']);
+    expect(forgetImport(res.state, wrong.record.id).imports).toHaveLength(2);
+  });
+
+  it('describes time ranges', () => {
+    expect(describeRange('2026-01-02', '2026-01-31').span).toBe('30 days');
+    expect(describeRange('2025-04-01', '2026-03-31').span).toBe('12 months');
+    expect(describeRange('', '')).toEqual({ range: '—', span: '' });
   });
 });

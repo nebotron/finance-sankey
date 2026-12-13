@@ -80,5 +80,6 @@ export function emptyState(): AppState {
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     rules: defaultRules(),
     mappings: {},
+    imports: [],
   };
 }

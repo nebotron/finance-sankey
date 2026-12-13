@@ -14,8 +14,34 @@ export interface Transaction {
   date: string;
   description: string;
   amount: number;
-  /** Manual category override; beats every rule. */
-  override?: string;
+  /** The import that added this transaction (absent for data imported before history existed). */
+  importId?: string;
+}
+
+export interface ImportRecord {
+  id: string;
+  /** ISO timestamp of when the import happened. */
+  at: string;
+  fileName: string;
+  source: 'file' | 'sample';
+  accountId: string;
+  /** Account name at import time, kept in case the account is later renamed or deleted. */
+  accountName: string;
+  /** Valid transaction rows found in the file. */
+  rows: number;
+  /** Transactions actually added (rows minus duplicates). */
+  added: number;
+  /** Rows already present from an earlier import. */
+  duplicates: number;
+  /** Lines skipped because they had no valid date or amount (headers, totals…). */
+  skipped: number;
+  /** Earliest and latest transaction dates in the file (YYYY-MM-DD). */
+  dateFrom: string;
+  dateTo: string;
+  /** Net of the added transactions (money in minus money out). */
+  net: number;
+  /** Set when the user undoes this import. */
+  removedAt?: string;
 }
 
 export type CategoryKind = 'income' | 'expense' | 'transfer';
@@ -58,4 +84,6 @@ export interface AppState {
   rules: Rule[];
   /** Remembered column mappings, keyed by header signature. */
   mappings: Record<string, ColumnMapping>;
+  /** Import history, newest first. */
+  imports: ImportRecord[];
 }
