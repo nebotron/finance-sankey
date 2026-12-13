@@ -4,7 +4,7 @@ import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { ruleMatches } from '../lib/categorize';
 import { defaultRules, uid } from '../lib/defaults';
-import { CategorySelect } from './CategorySelect';
+import { CategorySelect, categoryCreator } from './CategorySelect';
 import type { TxFilter } from './TransactionsView';
 
 interface Props {
@@ -119,7 +119,10 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                       />
                     </td>
                     <td>
-                      <CategorySelect categories={state.categories} value={r.categoryId} onChange={(v) => setRule(r.id, { categoryId: v })} ariaLabel="Category" />
+                      <CategorySelect categories={state.categories} value={r.categoryId} onChange={(v) => setRule(r.id, { categoryId: v })}
+                        ariaLabel="Category"
+                        onCreate={categoryCreator(state.categories, update)}
+                      />
                     </td>
                     <td>
                       <select value={r.scope} onChange={(e) => setRule(r.id, { scope: e.target.value })} aria-label="Account scope">

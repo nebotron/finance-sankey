@@ -439,6 +439,14 @@ button:disabled {
 }
 .more { align-self: center; }
 
+.new-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.new-category input { min-width: 140px; }
+
 .rules-table .pattern { width: 100%; min-width: 160px; }
 .actions { text-align: right; }
 

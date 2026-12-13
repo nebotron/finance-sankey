@@ -4,7 +4,7 @@ import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
-import { CategorySelect } from './CategorySelect';
+import { CategorySelect, categoryCreator } from './CategorySelect';
 import { suggestPattern } from '../lib/suggest';
 
 export interface TxFilter {
@@ -168,7 +168,13 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
             <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} contain “{filter.search.trim()}”
             {filter.accountId ? ` in ${accounts.get(filter.accountId)?.name}` : ''}. Tag them all as
           </div>
-          <CategorySelect categories={state.categories} value={ruleCategory} onChange={setRuleCategory} extra={[{ value: '', label: 'Choose category…' }]} />
+          <CategorySelect
+            categories={state.categories}
+            value={ruleCategory}
+            onChange={setRuleCategory}
+            extra={[{ value: '', label: 'Choose category…' }]}
+            onCreate={categoryCreator(state.categories, update)}
+          />
           <select value={ruleDirection} onChange={(e) => setRuleDirection(e.target.value as RuleDirection)} aria-label="Direction">
             <option value="any">money in or out</option>
             <option value="out">money out only</option>
