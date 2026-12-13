@@ -170,3 +170,74 @@ describe('normalizeState', () => {
     expect(s.imports).toEqual([]);
   });
 });
+
+import { createBackup, orphanedAccountRules, parseBackup, restoreBackup } from './backup';
+
+describe('backup export/import', () => {
+  const withData = (): AppState => {
+    const s = emptyState();
+    s.accounts = [{ id: 'acct-1', name: 'Card', type: 'credit' }];
+    s.transactions = [{ id: 'tx-1', accountId: 'acct-1', date: '2026-01-02', description: 'Daycare', amount: -500 }];
+    s.categories = [...s.categories, { id: 'cat-child', name: 'Childcare', kind: 'expense' }];
+    s.rules = [{ id: 'r-child', pattern: 'daycare', categoryId: 'cat-child', scope: 'acct:acct-1', direction: 'out' }, ...s.rules];
+    s.mappings = { sig: { headerRow: 0, date: 0, description: [1], amount: 2, debit: -1, credit: -1, invert: false } };
+    return s;
+  };
+
+  it('round-trips the full state', () => {
+    const s = withData();
+    const b = parseBackup(JSON.stringify(createBackup(s)));
+    expect(b.contents).toBe('all');
+    expect(b.invalid).toEqual({});
+    const { state } = restoreBackup(emptyState(), b, 'replace');
+    expect(state.accounts).toEqual(s.accounts);
+    expect(state.transactions).toEqual(s.transactions);
+    expect(state.rules).toEqual(s.rules);
+    expect(state.categories).toEqual(s.categories);
+    expect(state.mappings).toEqual(s.mappings);
+  });
+
+  it('accepts bare-state files from earlier versions', () => {
+    const b = parseBackup(JSON.stringify(withData()));
+    expect(b.exportedAt).toBeNull();
+    expect(b.transactions).toHaveLength(1);
+  });
+
+  it('rejects files that are not backups and drops malformed entries', () => {
+    expect(() => parseBackup('nope')).toThrow(/valid JSON/);
+    expect(() => parseBackup('{"foo":1}')).toThrow(/Not a Finance Sankey/);
+    expect(() => parseBackup(JSON.stringify({ app: 'finance-sankey', format: 99, data: {} }))).toThrow(/newer version/);
+    const file = createBackup(withData());
+    (file.data.transactions as unknown[]).push({ id: 'bad', amount: 'x' }, { ...file.data.transactions![0] });
+    const b = parseBackup(JSON.stringify(file));
+    expect(b.transactions).toHaveLength(1);
+    expect(b.invalid).toEqual({ transactions: 2 });
+  });
+
+  it('rules-only backups leave transactions alone', () => {
+    const src = withData();
+    const b = parseBackup(JSON.stringify(createBackup(src, 'rules')));
+    expect(b.contents).toBe('rules');
+    expect(b.transactions).toEqual([]);
+    const target = emptyState();
+    target.transactions = [{ id: 'tx-9', accountId: 'a', date: '2026-02-01', description: 'X', amount: -1 }];
+    const { state } = restoreBackup(target, b, 'replace');
+    expect(state.transactions).toEqual(target.transactions);
+    expect(state.rules).toEqual(src.rules);
+    expect(orphanedAccountRules(b.rules, target.accounts)).toBe(1);
+  });
+
+  it('merges without duplicating, matching categories by name and keeping current rule priority', () => {
+    const current = emptyState();
+    current.categories.push({ id: 'cat-mine', name: 'childcare', kind: 'expense' });
+    current.rules = [{ id: 'r-0', pattern: 'nanny', categoryId: 'cat-mine', scope: 'any', direction: 'any' }, ...current.rules];
+    const b = parseBackup(JSON.stringify(createBackup(withData())));
+    const { state, added } = restoreBackup(current, b, 'merge');
+    expect(added).toEqual({ accounts: 1, transactions: 1, imports: 0, categories: 0, rules: 1 });
+    expect(state.categories.filter((c) => c.name.toLowerCase() === 'childcare')).toHaveLength(1);
+    expect(state.rules[0].id).toBe('r-0');
+    expect(state.rules[state.rules.length - 1]).toMatchObject({ pattern: 'daycare', categoryId: 'cat-mine' });
+    // Merging the same file again adds nothing.
+    expect(restoreBackup(state, b, 'merge').added).toEqual({ accounts: 0, transactions: 0, imports: 0, categories: 0, rules: 0 });
+  });
+});

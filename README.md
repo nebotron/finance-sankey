@@ -2,7 +2,7 @@
 
 A private, in-browser budgeting app. Import CSV transaction exports from your credit cards, bank accounts and brokerage, tag them with simple substring rules, and see your cash flow as a Sankey diagram: income sources (salary, stock compensation, investment income…) flowing into taxes, rent, utilities, restaurants and the rest, plus what you saved.
 
-**Your data never leaves your browser.** CSVs are parsed locally and everything is stored in the browser's IndexedDB, so it survives refreshes. There is no server or analytics. Use *Data & categories → Export backup* to keep a copy or move to another browser.
+**Your data never leaves your browser.** CSVs are parsed locally and everything is stored in the browser's IndexedDB, so it survives refreshes. There is no server or analytics. Use *Data & categories → Export everything* to keep a copy or move to another browser.
 
 ## Features
 
@@ -11,6 +11,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 - **Substring rules**: search the Transactions tab for text like `trader joe`, pick a category, and click *Create rule*: every match is re-tagged at once. Rules are ordered (first match wins) and can be limited to an account, an account type, or money in/out. Every category comes from rules, with no one-off manual tagging. On any transaction, click *no rule · add* (or the rule it matched) to start a rule pre-filled from its description.
 - **Categories** are editable. Excluded categories (card payments, transfers between your own accounts, buying/selling investments) are left out of the diagram so money isn't counted twice.
 - **Import history**: when each file was imported, into which account, the dates it covered, and how many rows were added, skipped as duplicates, or ignored. View or undo any single import.
+- **Export / import** the full app state (accounts, transactions, import history, categories, rules and remembered CSV layouts) as JSON, or just your rules and categories. Importing shows what the file contains first, then either **merges** it (duplicates skipped, your existing rules keep priority, categories matched by name) or **replaces** current data. Malformed entries are skipped and reported; backups from earlier versions still load.
 - **Sample data** to try it out without your own files.
 
 ## Tips

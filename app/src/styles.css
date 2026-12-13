@@ -550,3 +550,34 @@ button:disabled {
 .tag.rule-tag { cursor: pointer; }
 .tag.rule-tag:hover { color: var(--accent); border-color: var(--accent); }
 .empty-row { text-align: center; padding: 24px; }
+
+/* Backup import / export */
+.backup .banner { margin-top: 10px; }
+.card-inset {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.card-inset h3 { margin-top: 0; }
+.restore-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.restore-mode {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.restore-mode legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.restore-mode label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.restore-mode input { margin-top: 3px; }
+.primary.danger-fill { background: var(--danger); }
