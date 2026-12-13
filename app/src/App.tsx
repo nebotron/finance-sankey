@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from './types';
 import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
-import { Dashboard } from './components/Dashboard';
+import { DEFAULT_DASHBOARD_FILTER, Dashboard, type DashboardFilter } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
 import { TransactionsView, type TxFilter } from './components/TransactionsView';
 import { RulesView } from './components/RulesView';
@@ -19,15 +19,43 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'settings', label: 'Data & categories' },
 ];
 
-function initialTab(): Tab {
+const EMPTY_FILTER: TxFilter = { search: '', categoryId: '', accountId: '' };
+
+/** What each browser history entry remembers, so Back and Forward restore the view. */
+interface HistoryEntry {
+  tab: Tab;
+  txFilter: TxFilter;
+}
+
+function tabFromHash(): Tab {
   const h = window.location.hash.slice(1) as Tab;
   return TABS.some((t) => t.id === h) ? h : 'dashboard';
+}
+
+function readEntry(): HistoryEntry | null {
+  const e = history.state as Partial<HistoryEntry> | null;
+  return e && typeof e === 'object' && e.tab && TABS.some((t) => t.id === e.tab) && e.txFilter ? (e as HistoryEntry) : null;
+}
+
+function writeEntry(entry: HistoryEntry, mode: 'push' | 'replace') {
+  const url = `#${entry.tab}`;
+  if (mode === 'push') history.pushState(entry, '', url);
+  else history.replaceState(entry, '', url);
+}
+
+function initialTab(): Tab {
+  return readEntry()?.tab ?? tabFromHash();
 }
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [tab, setTabState] = useState<Tab>(initialTab);
-  const [txFilter, setTxFilter] = useState<TxFilter>({ search: '', categoryId: '', accountId: '' });
+  const [txFilter, setTxFilterState] = useState<TxFilter>(() => readEntry()?.txFilter ?? EMPTY_FILTER);
+  const [dashboardFilter, setDashboardFilter] = useState<DashboardFilter>(DEFAULT_DASHBOARD_FILTER);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const txFilterRef = useRef(txFilter);
+  txFilterRef.current = txFilter;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The state as last loaded or saved; used to skip redundant writes. */
@@ -40,7 +68,11 @@ export default function App() {
       .then((s) => {
         persisted.current = s;
         setState(s);
-        if (!s.transactions.length) setTabState((t) => (t === 'dashboard' ? 'import' : t));
+        if (!s.transactions.length && tabRef.current === 'dashboard') {
+          // Redirect without adding a history entry, so Back doesn't land on an empty overview.
+          setTabState('import');
+          writeEntry({ tab: 'import', txFilter: txFilterRef.current }, 'replace');
+        }
       })
       .catch((e) => {
         // Never fall back to empty data here: saving it would overwrite what's stored.
@@ -74,16 +106,47 @@ export default function App() {
     flush();
   }, [state]);
 
+  // Give the entry the page was opened on a state object, so returning to it restores it.
   useEffect(() => {
-    const onHash = () => setTabState(initialTab());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    writeEntry({ tab: tabRef.current, txFilter: txFilterRef.current }, 'replace');
   }, []);
 
-  const setTab = useCallback((t: Tab) => {
+  // Back/Forward (and hand-edited #hashes) restore the tab and transaction filter.
+  useEffect(() => {
+    const onPop = () => {
+      const entry = readEntry();
+      if (entry) {
+        setTabState(entry.tab);
+        setTxFilterState(entry.txFilter);
+      } else {
+        // A new entry from editing the URL hash: adopt it and record the current filter on it.
+        const t = tabFromHash();
+        setTabState(t);
+        writeEntry({ tab: t, txFilter: txFilterRef.current }, 'replace');
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  /** Navigate: each change of tab or drill-down is its own history entry. */
+  const navigate = useCallback((t: Tab, f: TxFilter = txFilterRef.current) => {
+    if (t === tabRef.current && f === txFilterRef.current) return;
     setTabState(t);
-    history.replaceState(null, '', `#${t}`);
+    setTxFilterState(f);
+    tabRef.current = t;
+    txFilterRef.current = f;
+    writeEntry({ tab: t, txFilter: f }, 'push');
     window.scrollTo(0, 0);
+  }, []);
+
+  const setTab = useCallback((t: Tab) => navigate(t), [navigate]);
+
+  /** Filter edits inside the Transactions tab update the current entry instead of adding one per keystroke. */
+  const setTxFilter = useCallback((f: TxFilter) => {
+    setTxFilterState(f);
+    txFilterRef.current = f;
+    writeEntry({ tab: tabRef.current, txFilter: f }, 'replace');
   }, []);
 
   const update: Updater = useCallback((fn) => setState((s) => (s ? fn(s) : s)), []);
@@ -95,11 +158,8 @@ export default function App() {
   );
 
   const showTransactions = useCallback(
-    (f: Partial<TxFilter>) => {
-      setTxFilter({ search: '', categoryId: '', accountId: '', ...f });
-      setTab('transactions');
-    },
-    [setTab],
+    (f: Partial<TxFilter>) => navigate('transactions', { ...EMPTY_FILTER, ...f }),
+    [navigate],
   );
 
   if (loadError) {
@@ -141,7 +201,10 @@ export default function App() {
       {saveError && <div className="banner error">Couldn't save to browser storage: {saveError}</div>}
       <main className="content">
         {tab === 'dashboard' && (
-          <Dashboard state={state} categorized={categorized} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
+          <Dashboard state={state} categorized={categorized} onShowTransactions={showTransactions} onGoImport={() => setTab('import')}
+            view={dashboardFilter}
+            setView={setDashboardFilter}
+          />
         )}
         {tab === 'transactions' && (
           <TransactionsView state={state} categorized={categorized} update={update} filter={txFilter} setFilter={setTxFilter} />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { AppState } from '../types';
 import type { Categorized } from '../lib/categorize';
 import { buildFlows } from '../lib/flows';
@@ -12,12 +12,24 @@ interface Props {
   categorized: Map<string, Categorized>;
   onShowTransactions: (f: Partial<TxFilter>) => void;
   onGoImport: () => void;
+  view: DashboardFilter;
+  setView: (v: DashboardFilter) => void;
 }
 
-export function Dashboard({ state, categorized, onShowTransactions, onGoImport }: Props) {
-  const [preset, setPreset] = useState<RangePreset>('all');
-  const [custom, setCustom] = useState({ from: '', to: '' });
-  const [hiddenAccounts, setHiddenAccounts] = useState<Set<string>>(new Set());
+/** Overview filters. Kept by App so they survive switching tabs and going back. */
+export interface DashboardFilter {
+  preset: RangePreset;
+  custom: { from: string; to: string };
+  hiddenAccounts: Set<string>;
+}
+
+export const DEFAULT_DASHBOARD_FILTER: DashboardFilter = { preset: 'all', custom: { from: '', to: '' }, hiddenAccounts: new Set() };
+
+export function Dashboard({ state, categorized, onShowTransactions, onGoImport, view, setView }: Props) {
+  const { preset, custom, hiddenAccounts } = view;
+  const setPreset = (preset: RangePreset) => setView({ ...view, preset });
+  const setCustom = (custom: DashboardFilter['custom']) => setView({ ...view, custom });
+  const setHiddenAccounts = (hiddenAccounts: Set<string>) => setView({ ...view, hiddenAccounts });
 
   const range = resolveRange(preset, custom);
   const txs = useMemo(
