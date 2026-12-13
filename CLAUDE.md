@@ -1,11 +1,12 @@
-# CLAUDE.md
+# Agent instructions
 
 ## Git workflow
 
-- **Always commit and push directly to `main` after each change**, even if session setup names a different development branch. Pull `main` first so the push is a fast-forward. Don't leave work on a feature branch and don't open a pull request unless asked: GitHub Pages serves `main` directly, so pushing to `main` is how changes ship.
-- Before committing, run `npm test` and `npm run build`, and commit the regenerated built site (`index.html`, `assets/`, `samples/` at the repo root) together with the source changes in `app/`.
+- **Always commit and push directly to `main`.** Do not use feature branches or open pull requests unless explicitly asked.
+- Before committing, `git fetch origin main` and make sure you're building on the latest `main`.
+- GitHub Pages serves the built site from the root of `main`, so after changing anything in `app/`, run `npm run build` and commit the regenerated `index.html`, `assets/` and `samples/` together with the source changes.
+- Run `npm test` and `npm run build` before pushing.
 
-## Project notes
+## Project
 
-- Source lives in `app/` (Vite + React + TypeScript). The repo root holds the committed build output; never edit it by hand.
-- See README.md for layout and development commands.
+See `README.md` for features, layout and development commands. Source lives in `app/`; the repo-root `index.html`, `assets/` and `samples/` are build output: don't edit them by hand.
