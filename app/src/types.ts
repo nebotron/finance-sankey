@@ -14,6 +14,8 @@ export interface Transaction {
   date: string;
   description: string;
   amount: number;
+  /** Category set by hand for this one transaction; beats every rule. */
+  override?: string;
   /** The import that added this transaction (absent for data imported before history existed). */
   importId?: string;
 }

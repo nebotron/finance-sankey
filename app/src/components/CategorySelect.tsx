@@ -8,11 +8,12 @@ interface Props {
   onChange: (v: string) => void;
   extra?: { value: string; label: string }[];
   ariaLabel?: string;
+  className?: string;
 }
 
-export function CategorySelect({ categories, value, onChange, extra = [], ariaLabel }: Props) {
+export function CategorySelect({ categories, value, onChange, extra = [], ariaLabel, className }: Props) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={ariaLabel}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={ariaLabel} className={className}>
       {extra.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}

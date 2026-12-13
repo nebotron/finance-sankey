@@ -88,6 +88,11 @@ describe('categorize', () => {
     expect(categorize(tx('VENMO', -100), r, accounts).categoryId).toBe('rent');
     expect(categorize(tx('VENMO', 100), r, accounts).source).toBe('default');
   });
+  it('lets a manual override beat every rule, unless its category is gone', () => {
+    const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent', scope: 'any', direction: 'any' }];
+    expect(categorize({ ...tx('VENMO', -100), override: 'travel' }, r, accounts)).toEqual({ categoryId: 'travel', source: 'override' });
+    expect(categorize({ ...tx('VENMO', -100), override: 'gone' }, r, accounts, new Set(['rent'])).categoryId).toBe('rent');
+  });
 });
 
 describe('buildFlows', () => {
@@ -164,9 +169,15 @@ describe('import history', () => {
 import { normalizeState } from './storage';
 
 describe('normalizeState', () => {
-  it('drops manual category overrides saved by older versions', () => {
-    const s = normalizeState({ transactions: [{ id: '1', accountId: 'a', date: '2026-01-01', description: 'X', amount: -1, override: 'travel' }] });
-    expect(s.transactions[0]).not.toHaveProperty('override');
+  it('keeps manual category overrides and drops malformed ones', () => {
+    const s = normalizeState({
+      transactions: [
+        { id: '1', accountId: 'a', date: '2026-01-01', description: 'X', amount: -1, override: 'travel' },
+        { id: '2', accountId: 'a', date: '2026-01-01', description: 'Y', amount: -1, override: '' },
+      ],
+    });
+    expect(s.transactions[0].override).toBe('travel');
+    expect(s.transactions[1]).not.toHaveProperty('override');
     expect(s.imports).toEqual([]);
   });
 });

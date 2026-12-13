@@ -64,9 +64,9 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
         <h2>Tagging rules</h2>
         <p className="muted">
           Each rule tags transactions whose description <em>contains</em> the text (case-insensitive). Rules are checked top to bottom and
-          the <strong>first match wins</strong>, so put specific patterns (“uber eats”) above general ones (“uber”). Every transaction's category
-          comes from these rules; anything unmatched is “Uncategorized” or “Other income”. The quickest way to add a rule is from the
-          Transactions tab: search for text, or click “add rule” on a transaction.
+          the <strong>first match wins</strong>, so put specific patterns (“uber eats”) above general ones (“uber”). A category set by hand on a
+          single transaction overrides all rules; anything else unmatched is “Uncategorized” or “Other income”. The quickest way to add a
+          rule is from the Transactions tab: search for text, or click “add rule” on a transaction.
         </p>
         <div className="filters">
           <label className="field grow">
@@ -79,7 +79,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
           <button
             className="secondary"
             onClick={() => {
-              if (confirm('Replace all your rules with the built-in defaults? Your custom rules will be lost.')) {
+              if (confirm('Replace all your rules with the built-in defaults? Your custom rules will be lost. Categories set by hand on transactions are kept.')) {
                 update((s) => ({ ...s, rules: defaultRules() }));
               }
             }}
@@ -152,7 +152,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                         className="link-btn"
                         disabled={!m}
                         onClick={() => onShowTransactions({ search: r.pattern })}
-                        title={m > a ? `${m - a} matching transactions are decided by an earlier rule` : 'Show matching transactions'}
+                        title={m > a ? `${m - a} matching transactions are decided by an earlier rule or a category set by hand` : 'Show matching transactions'}
                       >
                         {a} / {m}
                       </button>

@@ -12,11 +12,11 @@ export function normalizeState(raw: unknown): AppState {
   const state: AppState = {
     version: 1,
     accounts: Array.isArray(s.accounts) ? s.accounts : [],
-    // Categories come only from rules: drop per-transaction overrides saved by older versions.
+    // Drop malformed per-transaction category overrides.
     transactions: Array.isArray(s.transactions)
       ? s.transactions.map((t) => {
-          if (!('override' in t)) return t;
-          const { override: _ignored, ...rest } = t as typeof t & { override?: string };
+          if (!('override' in t) || (typeof t.override === 'string' && t.override)) return t;
+          const { override: _ignored, ...rest } = t;
           return rest;
         })
       : [],

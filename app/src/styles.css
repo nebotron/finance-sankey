@@ -545,8 +545,7 @@ button:disabled {
   text-decoration: line-through;
 }
 
-.cat-name { font-weight: 500; }
-.cat-name.uncat { color: var(--text-secondary); font-style: italic; }
+.cat-cell select.uncat { color: var(--text-secondary); font-style: italic; }
 .tag.rule-tag { cursor: pointer; }
 .tag.rule-tag:hover { color: var(--accent); border-color: var(--accent); }
 .empty-row { text-align: center; padding: 24px; }
