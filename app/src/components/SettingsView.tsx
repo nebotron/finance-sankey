@@ -222,7 +222,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
               }
             }}
           >
-            Delete imported data
+            Clear imported data (keep rules)
           </button>
           <button
             className="secondary danger"

@@ -666,3 +666,11 @@ details.card[open] summary { margin-bottom: 8px; }
   .fan-outer { fill-opacity: 0.28; background: color-mix(in srgb, var(--flow-income) 28%, transparent); }
   .fan-inner { fill-opacity: 0.5; background: color-mix(in srgb, var(--flow-income) 50%, transparent); }
 }
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
