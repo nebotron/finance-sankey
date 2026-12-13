@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { evaluatePlan, RISK_LEVELS, withdrawalFraction, type PlanInputs, type PlanResult, type Strategy } from '../lib/retirement';
 import type { WorkerRequest, WorkerResponse } from '../lib/retirement.worker';
 import { MARKET_HISTORY } from '../lib/marketHistory';
@@ -38,7 +38,7 @@ function loadSettings(): Settings {
 
 function toInputs(s: Settings): PlanInputs {
   return {
-    initial: Math.max(0, s.initial),
+    initial: s.initial > 0 ? s.initial : DEFAULTS.initial,
     years: Math.min(60, Math.max(2, Math.round(s.years))),
     riskAversion: RISK_LEVELS.find((r) => r.id === s.risk)!.gamma,
     maxChange: s.maxChange,
@@ -60,7 +60,7 @@ function safeSleeve(s: Strategy): string {
   return `${fmtPct(s.bondShare)} 10-year Treasuries, ${fmtPct(1 - s.bondShare)} T-bills`;
 }
 
-export function RetirementView() {
+function RetirementPlanner() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), feePct: String(settings.feePct) });
   const [response, setResponse] = useState<WorkerResponse | null>(null);
@@ -71,7 +71,7 @@ export function RetirementView() {
   const worker = useRef<Worker | null>(null);
   const reqId = useRef(0);
 
-  const inputs = useMemo(() => toInputs(settings), [settings]);
+  const formInputs = useMemo(() => toInputs(settings), [settings]);
 
   useEffect(() => {
     localStorage.setItem(STORE_KEY, JSON.stringify(settings));
@@ -91,22 +91,25 @@ export function RetirementView() {
   useEffect(() => {
     setBusy(true);
     const t = setTimeout(() => {
-      const msg: WorkerRequest = { id: ++reqId.current, inputs };
+      const msg: WorkerRequest = { id: ++reqId.current, inputs: formInputs };
       worker.current?.postMessage(msg);
     }, 250);
     return () => clearTimeout(t);
-  }, [inputs]);
+  }, [formInputs]);
 
   const optimized = response?.optimized ?? null;
   const customResult = useMemo<PlanResult | null>(
-    () => (mode === 'custom' && custom ? evaluatePlan(custom, inputs) : null),
-    [mode, custom, inputs],
+    () => (mode === 'custom' && custom ? evaluatePlan(custom, formInputs) : null),
+    [mode, custom, formInputs],
   );
   const result = mode === 'custom' ? customResult : optimized;
+  // Always describe a result with the inputs it was computed for: while the optimizer reruns
+  // after an edit, the previous plan stays on screen and must not be read with the new year count.
+  const inputs = mode === 'custom' || !response ? formInputs : response.inputs;
 
   const commitNumber = (key: 'initial' | 'years' | 'feePct', raw: string) => {
     const v = Number(raw.replace(/[$,\s%]/g, ''));
-    if (!Number.isFinite(v) || v < 0) {
+    if (!Number.isFinite(v) || v < 0 || (key === 'initial' && v <= 0)) {
       setDraft((d) => ({ ...d, [key]: String(settings[key]) }));
       return;
     }
@@ -509,5 +512,41 @@ function ComparisonTable({
         maximizes it.
       </p>
     </section>
+  );
+}
+
+/** Keeps a bug in the planner from blanking the whole app; offers a reset instead. */
+class PlannerBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error('Retirement planner failed', error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="banner error">
+        The retirement planner hit an error: {this.state.error.message}.{' '}
+        <button
+          className="link-btn"
+          onClick={() => {
+            localStorage.removeItem(STORE_KEY);
+            this.setState({ error: null });
+          }}
+        >
+          Reset the planner
+        </button>
+      </div>
+    );
+  }
+}
+
+export function RetirementView() {
+  return (
+    <PlannerBoundary>
+      <RetirementPlanner />
+    </PlannerBoundary>
   );
 }
