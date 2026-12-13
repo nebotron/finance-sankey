@@ -4,11 +4,13 @@ import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
 import { Dashboard } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
-import { TransactionsView, type TxFilter } from './components/TransactionsView';
+import { TransactionsView, UNCAT_FILTER, type TxFilter } from './components/TransactionsView';
+import { usePersistentState } from './lib/persist';
 import { RulesView } from './components/RulesView';
 import { SettingsView } from './components/SettingsView';
+import { RetirementView } from './components/RetirementView';
 
-export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'settings';
+export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'retirement' | 'settings';
 export type Updater = (fn: (s: AppState) => AppState) => void;
 
 const TABS: { id: Tab; label: string }[] = [
@@ -16,8 +18,25 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'transactions', label: 'Transactions' },
   { id: 'rules', label: 'Rules' },
   { id: 'import', label: 'Import' },
+  { id: 'retirement', label: 'Retirement' },
   { id: 'settings', label: 'Data & categories' },
 ];
+
+const EMPTY_FILTER: TxFilter = { search: '', categoryId: '', accountId: '' };
+
+const optStr = (v: unknown) => v === undefined || typeof v === 'string';
+function isTxFilter(v: unknown): v is TxFilter {
+  if (!v || typeof v !== 'object') return false;
+  const f = v as Record<string, unknown>;
+  return (
+    typeof f.search === 'string' &&
+    typeof f.categoryId === 'string' &&
+    typeof f.accountId === 'string' &&
+    optStr(f.from) &&
+    optStr(f.to) &&
+    optStr(f.importId)
+  );
+}
 
 function initialTab(): Tab {
   const h = window.location.hash.slice(1) as Tab;
@@ -27,7 +46,7 @@ function initialTab(): Tab {
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [tab, setTabState] = useState<Tab>(initialTab);
-  const [txFilter, setTxFilter] = useState<TxFilter>({ search: '', categoryId: '', accountId: '' });
+  const [txFilter, setTxFilter] = usePersistentState<TxFilter>('tx-filter', EMPTY_FILTER, isTxFilter);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The state as last loaded or saved; used to skip redundant writes. */
@@ -74,6 +93,24 @@ export default function App() {
     flush();
   }, [state]);
 
+  // A restored filter can point at an account, category or import that has since been
+  // deleted; drop those parts rather than showing an inexplicably empty list.
+  useEffect(() => {
+    if (!state) return;
+    const f = txFilter;
+    const badAccount = f.accountId && !state.accounts.some((a) => a.id === f.accountId);
+    const badCategory = f.categoryId && f.categoryId !== UNCAT_FILTER && !state.categories.some((c) => c.id === f.categoryId);
+    const badImport = f.importId && !state.imports.some((r) => r.id === f.importId);
+    if (badAccount || badCategory || badImport) {
+      setTxFilter({
+        ...f,
+        accountId: badAccount ? '' : f.accountId,
+        categoryId: badCategory ? '' : f.categoryId,
+        importId: badImport ? undefined : f.importId,
+      });
+    }
+  }, [state?.accounts, state?.categories, state?.imports, txFilter]);
+
   useEffect(() => {
     const onHash = () => setTabState(initialTab());
     window.addEventListener('hashchange', onHash);
@@ -96,7 +133,7 @@ export default function App() {
 
   const showTransactions = useCallback(
     (f: Partial<TxFilter>) => {
-      setTxFilter({ search: '', categoryId: '', accountId: '', ...f });
+      setTxFilter({ ...EMPTY_FILTER, ...f });
       setTab('transactions');
     },
     [setTab],
@@ -148,6 +185,7 @@ export default function App() {
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
         {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}
+        {tab === 'retirement' && <RetirementView />}
         {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} replaceState={setState} />}
       </main>
     </div>

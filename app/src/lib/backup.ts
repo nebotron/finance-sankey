@@ -27,6 +27,8 @@ export interface ParsedBackup {
   contents: BackupContents;
   /** ISO timestamp from the file, or null for files from earlier versions. */
   exportedAt: string | null;
+  /** AppState version the data was saved with (1 = before nested categories). */
+  dataVersion: number;
   accounts: Account[];
   transactions: Transaction[];
   imports: ImportRecord[];
@@ -78,11 +80,18 @@ function isTransaction(v: unknown): v is Transaction {
     isDate(v.date) &&
     isStr(v.description) &&
     isNum(v.amount) &&
-    (v.importId === undefined || isStr(v.importId))
+    (v.importId === undefined || isStr(v.importId)) &&
+    (v.override === undefined || isStr(v.override))
   );
 }
 function isCategory(v: unknown): v is Category {
-  return isObj(v) && isStr(v.id) && isStr(v.name) && (v.kind === 'income' || v.kind === 'expense' || v.kind === 'transfer');
+  return (
+    isObj(v) &&
+    isStr(v.id) &&
+    isStr(v.name) &&
+    (v.kind === 'income' || v.kind === 'expense' || v.kind === 'transfer') &&
+    (v.parentId === undefined || isStr(v.parentId))
+  );
 }
 function isRule(v: unknown): v is Rule {
   return (
@@ -159,12 +168,15 @@ export function parseBackup(text: string): ParsedBackup {
     throw new Error('Not a Finance Sankey backup file.');
   }
 
+  const dataVersion = isNum(data.version) ? data.version : 1;
   const invalid: ParsedBackup['invalid'] = {};
-  const categories = pick(data.categories, isCategory, invalid, 'categories');
+  let categories = pick(data.categories, isCategory, invalid, 'categories');
+  // Backups from before nested categories get the same "Expenses" grouping as loading old data does.
+  if (dataVersion < 2 && categories.length) categories = normalizeState({ version: dataVersion, categories }).categories;
   const rules = pick(data.rules, isRule, invalid, 'rules');
   if (contents === 'rules') {
     if (!categories.length && !rules.length) throw new Error('The backup file contains no rules or categories.');
-    return { contents, exportedAt, accounts: [], transactions: [], imports: [], categories, rules, mappings: {}, invalid };
+    return { contents, exportedAt, dataVersion, accounts: [], transactions: [], imports: [], categories, rules, mappings: {}, invalid };
   }
 
   const accounts = pick(data.accounts, isAccount, invalid, 'accounts');
@@ -179,7 +191,7 @@ export function parseBackup(text: string): ParsedBackup {
     }
     if (bad) invalid.mappings = bad;
   }
-  return { contents, exportedAt, accounts, transactions, imports, categories, rules, mappings, invalid };
+  return { contents, exportedAt, dataVersion, accounts, transactions, imports, categories, rules, mappings, invalid };
 }
 
 /** Rules that point at an account (`acct:<id>`) that won't exist after restoring. */
@@ -208,7 +220,7 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
       backup.contents === 'rules'
         ? { ...current, categories: backup.categories, rules: backup.rules }
         : {
-            version: 1,
+            version: 2,
             accounts: backup.accounts,
             transactions: backup.transactions,
             imports: backup.imports,
@@ -251,6 +263,13 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
     newCats.push(c);
   }
 
+  // Re-point parents of added categories; drop a parent that doesn't exist or isn't the same kind.
+  const kindOf = new Map([...current.categories, ...newCats].map((c) => [c.id, c.kind]));
+  const mergedCats = newCats.map(({ parentId, ...c }) => {
+    const p = parentId && (catMap.get(parentId) ?? parentId);
+    return p && p !== c.id && kindOf.get(p) === c.kind ? { ...c, parentId: p } : c;
+  });
+
   const ruleKeys = new Set(current.rules.map(ruleKey));
   const ruleIds = new Set(current.rules.map((r) => r.id));
   const newRules: Rule[] = [];
@@ -269,7 +288,12 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
   const newAccounts = backup.accounts.filter((a) => !acctIds.has(a.id));
   const allAcctIds = new Set([...acctIds, ...newAccounts.map((a) => a.id)]);
   const txIds = new Set(current.transactions.map((t) => t.id));
-  const newTx = backup.transactions.filter((t) => !txIds.has(t.id) && allAcctIds.has(t.accountId));
+  const newTx = backup.transactions
+    .filter((t) => !txIds.has(t.id) && allAcctIds.has(t.accountId))
+    .map(({ override, ...t }) => {
+      const o = override && (catMap.get(override) ?? override);
+      return o && catIds.has(o) ? { ...t, override: o } : t;
+    });
   const impIds = new Set(current.imports.map((i) => i.id));
   const newImports = backup.imports.filter((i) => !impIds.has(i.id));
 
@@ -278,7 +302,7 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
     accounts: [...current.accounts, ...newAccounts],
     transactions: [...current.transactions, ...newTx],
     imports: [...current.imports, ...newImports].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)),
-    categories: [...current.categories, ...newCats],
+    categories: [...current.categories, ...mergedCats],
     rules: [...current.rules, ...newRules],
     mappings: { ...backup.mappings, ...current.mappings },
   });
