@@ -212,6 +212,23 @@ describe('monthlySeries', () => {
     const saved = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__saved')!);
     expect(saved.map((p) => p.value)).toEqual([4700, 0, -5960]);
   });
+
+  it('rolls a parent up the way the diagram does, leaving out children whose net is refunds', () => {
+    const t2: Transaction[] = [
+      { id: 'a', accountId: 'a', date: '2025-01-05', description: '', amount: -100 },
+      { id: 'b', accountId: 'a', date: '2025-02-05', description: '', amount: -50 },
+      { id: 'c', accountId: 'a', date: '2025-02-06', description: '', amount: 80 },
+    ];
+    const c2 = new Map([
+      ['a', { categoryId: 'groceries', source: 'rule' as const }],
+      ['b', { categoryId: 'groceries', source: 'rule' as const }],
+      ['c', { categoryId: 'shopping', source: 'rule' as const }],
+    ]);
+    const parent = buildFlows(t2, c2, DEFAULT_CATEGORIES).totals.find((t) => t.category.id === 'expenses')!;
+    const series = monthlySeries(t2, c2, DEFAULT_CATEGORIES, seriesTargetFor('out:expenses')!);
+    expect(series.map((p) => p.value)).toEqual([100, 50]);
+    expect(series.reduce((a, p) => a + p.value, 0)).toBe(parent.total);
+  });
 });
 
 describe('moveImport and forgetImport', () => {
