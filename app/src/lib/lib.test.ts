@@ -182,7 +182,71 @@ describe('normalizeState', () => {
   });
 });
 
-<<<<<<< HEAD
+describe('monthlySeries', () => {
+  const txs: Transaction[] = [
+    { id: '1', accountId: 'a', date: '2025-01-01', description: '', amount: 5000 },
+    { id: '2', accountId: 'a', date: '2025-01-15', description: '', amount: -300 },
+    { id: '3', accountId: 'a', date: '2025-03-02', description: '', amount: -6000 },
+    { id: '4', accountId: 'a', date: '2025-03-09', description: '', amount: 40 },
+  ];
+  const cats = new Map([
+    ['1', { categoryId: 'salary', source: 'rule' as const }],
+    ['2', { categoryId: 'shopping', source: 'rule' as const }],
+    ['3', { categoryId: 'shopping', source: 'rule' as const }],
+    ['4', { categoryId: 'shopping', source: 'rule' as const }],
+  ]);
+
+  it('fills every month in the range, including empty ones', () => {
+    expect(monthKeys(['2024-11-30', '2025-02-01'])).toEqual(['2024-11', '2024-12', '2025-01', '2025-02']);
+  });
+
+  it('charts a category, the hub and the signed net', () => {
+    const shop = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('out:shopping')!);
+    expect(shop).toEqual([
+      { month: '2025-01', value: 300 },
+      { month: '2025-02', value: 0 },
+      { month: '2025-03', value: 5960 },
+    ]);
+    const hub = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__hub')!);
+    expect(hub.map((p) => p.value)).toEqual([5000, 0, 5960]);
+    const saved = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__saved')!);
+    expect(saved.map((p) => p.value)).toEqual([4700, 0, -5960]);
+  });
+});
+
+describe('moveImport and forgetImport', () => {
+  it('moves an import to another account, dropping duplicates there', () => {
+    let s: AppState = {
+      ...emptyState(),
+      accounts: [
+        { id: 'a', name: 'Card', type: 'credit' },
+        { id: 'b', name: 'Checking', type: 'bank' },
+      ],
+    };
+    const rows = [
+      { date: '2026-01-02', description: 'X', amount: -10 },
+      { date: '2026-01-05', description: 'Y', amount: 25 },
+    ];
+    s = applyImport(s, { fileName: 'b.csv', source: 'file', accountId: 'b', rows: rows.slice(0, 1), skipped: 0 }).state;
+    const wrong = applyImport(s, { fileName: 'a.csv', source: 'file', accountId: 'a', rows, skipped: 0 });
+    const res = moveImport(wrong.state, wrong.record.id, 'b');
+    expect(res).toMatchObject({ moved: 1, duplicates: 1 });
+    expect(res.state.transactions.every((t) => t.accountId === 'b')).toBe(true);
+    expect(res.state.transactions).toHaveLength(2);
+    expect(res.state.imports.find((r) => r.id === wrong.record.id)).toMatchObject({ accountId: 'b', accountName: 'Checking' });
+
+    const undone = undoImport(res.state, wrong.record.id);
+    expect(forgetImport(undone, wrong.record.id).imports.map((r) => r.fileName)).toEqual(['b.csv']);
+    expect(forgetImport(res.state, wrong.record.id).imports).toHaveLength(2);
+  });
+
+  it('describes time ranges', () => {
+    expect(describeRange('2026-01-02', '2026-01-31').span).toBe('30 days');
+    expect(describeRange('2025-04-01', '2026-03-31').span).toBe('12 months');
+    expect(describeRange('', '')).toEqual({ range: '—', span: '' });
+  });
+});
+
 import { categoryTree, descendantIds, parentOptions, resolveParents } from './hierarchy';
 import type { Category } from '../types';
 
@@ -269,69 +333,21 @@ describe('category hierarchy', () => {
     // Already-migrated data is left alone, even if the user removed every parent.
     const flat = normalizeState({ ...s, categories: s.categories.map(({ parentId: _p, ...c }) => c) });
     expect(flat.categories.some((c) => c.parentId)).toBe(false);
-=======
-describe('monthlySeries', () => {
-  const txs: Transaction[] = [
-    { id: '1', accountId: 'a', date: '2025-01-01', description: '', amount: 5000 },
-    { id: '2', accountId: 'a', date: '2025-01-15', description: '', amount: -300 },
-    { id: '3', accountId: 'a', date: '2025-03-02', description: '', amount: -6000 },
-    { id: '4', accountId: 'a', date: '2025-03-09', description: '', amount: 40 },
-  ];
-  const cats = new Map([
-    ['1', { categoryId: 'salary', source: 'rule' as const }],
-    ['2', { categoryId: 'shopping', source: 'rule' as const }],
-    ['3', { categoryId: 'shopping', source: 'rule' as const }],
-    ['4', { categoryId: 'shopping', source: 'rule' as const }],
-  ]);
-
-  it('fills every month in the range, including empty ones', () => {
-    expect(monthKeys(['2024-11-30', '2025-02-01'])).toEqual(['2024-11', '2024-12', '2025-01', '2025-02']);
-  });
-
-  it('charts a category, the hub and the signed net', () => {
-    const shop = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('out:shopping')!);
-    expect(shop).toEqual([
-      { month: '2025-01', value: 300 },
-      { month: '2025-02', value: 0 },
-      { month: '2025-03', value: 5960 },
-    ]);
-    const hub = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__hub')!);
-    expect(hub.map((p) => p.value)).toEqual([5000, 0, 5960]);
-    const saved = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__saved')!);
-    expect(saved.map((p) => p.value)).toEqual([4700, 0, -5960]);
   });
 });
 
-describe('moveImport and forgetImport', () => {
-  it('moves an import to another account, dropping duplicates there', () => {
-    let s: AppState = {
-      ...emptyState(),
-      accounts: [
-        { id: 'a', name: 'Card', type: 'credit' },
-        { id: 'b', name: 'Checking', type: 'bank' },
-      ],
-    };
-    const rows = [
-      { date: '2026-01-02', description: 'X', amount: -10 },
-      { date: '2026-01-05', description: 'Y', amount: 25 },
+describe('monthlySeries with nested categories', () => {
+  it("includes a parent's children", () => {
+    const txs: Transaction[] = [
+      { id: '1', accountId: 'a', date: '2025-01-03', description: '', amount: -100 },
+      { id: '2', accountId: 'a', date: '2025-01-09', description: '', amount: -40 },
+      { id: '3', accountId: 'a', date: '2025-01-10', description: '', amount: -500 },
     ];
-    s = applyImport(s, { fileName: 'b.csv', source: 'file', accountId: 'b', rows: rows.slice(0, 1), skipped: 0 }).state;
-    const wrong = applyImport(s, { fileName: 'a.csv', source: 'file', accountId: 'a', rows, skipped: 0 });
-    const res = moveImport(wrong.state, wrong.record.id, 'b');
-    expect(res).toMatchObject({ moved: 1, duplicates: 1 });
-    expect(res.state.transactions.every((t) => t.accountId === 'b')).toBe(true);
-    expect(res.state.transactions).toHaveLength(2);
-    expect(res.state.imports.find((r) => r.id === wrong.record.id)).toMatchObject({ accountId: 'b', accountName: 'Checking' });
-
-    const undone = undoImport(res.state, wrong.record.id);
-    expect(forgetImport(undone, wrong.record.id).imports.map((r) => r.fileName)).toEqual(['b.csv']);
-    expect(forgetImport(res.state, wrong.record.id).imports).toHaveLength(2);
-  });
-
-  it('describes time ranges', () => {
-    expect(describeRange('2026-01-02', '2026-01-31').span).toBe('30 days');
-    expect(describeRange('2025-04-01', '2026-03-31').span).toBe('12 months');
-    expect(describeRange('', '')).toEqual({ range: '—', span: '' });
->>>>>>> origin/main
+    const cats = new Map([
+      ['1', { categoryId: 'groceries', source: 'rule' as const }],
+      ['2', { categoryId: 'restaurants', source: 'rule' as const }],
+      ['3', { categoryId: 'taxes', source: 'rule' as const }],
+    ]);
+    expect(monthlySeries(txs, cats, DEFAULT_CATEGORIES, { kind: 'category', categoryId: 'expenses' })).toEqual([{ month: '2025-01', value: 140 }]);
   });
 });

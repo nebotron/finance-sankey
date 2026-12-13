@@ -138,14 +138,9 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const y0 = n.y0 ?? 0;
             const y1 = n.y1 ?? 0;
             const isHub = n.id === HUB_ID;
-<<<<<<< HEAD
             const isLeft = n.column < 0;
-            const clickable = !!n.categoryId && !!onNodeClick;
-=======
-            const isLeft = !isHub && x0 < width / 2;
             const clickable = !!onSelect;
             const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
->>>>>>> origin/main
             const cy = (y0 + y1) / 2;
             const labelX = isLeft ? x0 - 8 : x1 + 8;
             return (

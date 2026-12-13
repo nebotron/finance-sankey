@@ -577,10 +577,6 @@ button:disabled {
 .tag.rule-tag:hover { color: var(--accent); border-color: var(--accent); }
 .empty-row { text-align: center; padding: 24px; }
 
-<<<<<<< HEAD
-.table .parent-row td:first-child { font-weight: 600; }
-.parent-select { width: 12rem; }
-=======
 /* Clickable links */
 .link.clickable { cursor: pointer; }
 
@@ -683,4 +679,6 @@ details.card[open] summary { margin-bottom: 8px; }
   gap: 12px;
   flex-wrap: wrap;
 }
->>>>>>> origin/main
+
+.table .parent-row td:first-child { font-weight: 600; }
+.parent-select { width: 12rem; }

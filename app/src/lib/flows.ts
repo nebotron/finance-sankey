@@ -1,7 +1,7 @@
 import type { Category, Transaction } from '../types';
 import type { Categorized } from './categorize';
 import { TAX_CATEGORY_ID } from './defaults';
-import { categoryTree, resolveParents } from './hierarchy';
+import { categoryTree, descendantIds, resolveParents } from './hierarchy';
 
 export { TAX_CATEGORY_ID };
 
@@ -236,13 +236,18 @@ export function monthlySeries(
   const byMonth = new Map<string, Transaction[]>(months.map((m) => [m, []]));
   for (const tx of txs) byMonth.get(tx.date.slice(0, 7))?.push(tx);
   const kindOf = new Map(categories.map((c) => [c.id, c.kind]));
+  // A parent category's series includes everything nested under it.
+  const ids = target.kind === 'category' ? descendantIds(categories, target.categoryId) : new Set<string>();
   return months.map((month) => {
     const list = byMonth.get(month)!;
     let value: number;
     if (target.kind === 'category') {
       const sign = kindOf.get(target.categoryId) === 'income' ? 1 : -1;
       value = 0;
-      for (const tx of list) if (cats.get(tx.id)?.categoryId === target.categoryId) value += sign * tx.amount;
+      for (const tx of list) {
+        const cid = cats.get(tx.id)?.categoryId;
+        if (cid && ids.has(cid)) value += sign * tx.amount;
+      }
     } else {
       const f = buildFlows(list, cats, categories);
       value = target.kind === 'hub' ? Math.max(f.income, f.expenses) : target.kind === 'saved' ? f.net : -f.net;

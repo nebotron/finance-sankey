@@ -90,10 +90,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
     // Amount sorts by signed value; ties fall back to newest first.
     out.sort(sort.key === 'date' ? (a, b) => sign * byDate(a, b) : (a, b) => sign * (a.amount - b.amount) || -byDate(a, b));
     return out;
-<<<<<<< HEAD
-  }, [searchMatches, categorized, filter.categoryId, filterIds, filter.importId, range.from, range.to]);
-=======
-  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to, sort]);
+  }, [searchMatches, categorized, filter.categoryId, filterIds, filter.importId, range.from, range.to, sort]);
 
   /** Clicking the active column flips its direction; a new column starts descending (newest / largest first). */
   const toggleSort = (key: SortKey) => {
@@ -113,7 +110,6 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
       </th>
     );
   };
->>>>>>> origin/main
 
   const ruleMatches = useMemo(
     () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),

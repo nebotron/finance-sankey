@@ -1,11 +1,8 @@
 import { useState } from 'react';
 import type { Category, CategoryKind } from '../types';
-<<<<<<< HEAD
 import { categoryTree } from '../lib/hierarchy';
-=======
 import type { Updater } from '../App';
 import { uid } from '../lib/defaults';
->>>>>>> origin/main
 
 const KIND_LABEL: Record<CategoryKind, string> = { income: 'Income', expense: 'Expenses', transfer: 'Excluded (transfers)' };
 const NEW_CATEGORY = '__new_category__';
@@ -21,10 +18,6 @@ interface Props {
   className?: string;
 }
 
-<<<<<<< HEAD
-export function CategorySelect({ categories, value, onChange, extra = [], ariaLabel }: Props) {
-  const tree = categoryTree(categories);
-=======
 /** Builds an `onCreate` handler that adds a category to state, reusing one with the same name and type if it exists. */
 export function categoryCreator(categories: Category[], update: Updater) {
   return (name: string, kind: CategoryKind): string => {
@@ -86,7 +79,7 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
     );
   }
 
->>>>>>> origin/main
+  const tree = categoryTree(categories);
   return (
     <select
       value={value}
