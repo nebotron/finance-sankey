@@ -81,7 +81,7 @@ for (const { y, m } of months) {
 for (const { m } of months) if (m % 3 === 0) chk.push([isoD(2026, m, 22), 'ONLINE TRANSFER FROM BROKERAGE', '', '5000.00', '']);
 
 const toCsv = (rows) => rows.map((r) => r.map((c) => q(String(c))).join(',')).join('\n') + '\n';
-writeFileSync('public/samples/credit-card.csv', toCsv(cc));
-writeFileSync('public/samples/checking.csv', toCsv(chk));
-writeFileSync('public/samples/brokerage.csv', toCsv(brk));
+writeFileSync('app/public/samples/credit-card.csv', toCsv(cc));
+writeFileSync('app/public/samples/checking.csv', toCsv(chk));
+writeFileSync('app/public/samples/brokerage.csv', toCsv(brk));
 console.log('wrote', cc.length, chk.length, brk.length);

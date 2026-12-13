@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Private, in-browser budgeting: import bank CSVs and see where your money goes as a Sankey diagram." />
+    <title>Finance Sankey</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💸</text></svg>" />
+  </head>
+  <body>
+    <div id="root">
+      <!-- Replaced by the app once it loads. Shown only if the app never starts. -->
+      <div id="boot-fallback" style="display: none; max-width: 560px; margin: 64px auto; padding: 0 24px; font-family: system-ui, sans-serif; line-height: 1.5">
+        <h1 style="font-size: 22px">Finance Sankey didn't start</h1>
+        <p>
+          If you're the site owner: GitHub Pages should serve the <em>built</em> site from the root of <code>main</code>.
+          Run <code>npm run build</code> and commit the regenerated <code>index.html</code>, <code>assets/</code> and
+          <code>samples/</code>, and check that <strong>Settings &rarr; Pages</strong> deploys from branch <strong>main</strong>, folder <strong>/ (root)</strong>.
+        </p>
+        <p>Otherwise, try reloading, or use a current version of Chrome, Firefox, Safari or Edge.</p>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        var el = document.getElementById('boot-fallback');
+        if (el) el.style.display = 'block';
+      }, 4000);
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
