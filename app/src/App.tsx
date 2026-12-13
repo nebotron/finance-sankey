@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from './types';
 import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
+import { findMatchedTransfers } from './lib/transfers';
 import { Dashboard } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
 import { TransactionsView, type TxFilter } from './components/TransactionsView';
@@ -94,6 +95,8 @@ export default function App() {
     [state?.transactions, state?.rules, state?.accounts, validCategories],
   );
 
+  const matchedTransfers = useMemo(() => findMatchedTransfers(state?.transactions ?? []), [state?.transactions]);
+
   const showTransactions = useCallback(
     (f: Partial<TxFilter>) => {
       setTxFilter({ search: '', categoryId: '', accountId: '', ...f });
@@ -141,10 +144,10 @@ export default function App() {
       {saveError && <div className="banner error">Couldn't save to browser storage: {saveError}</div>}
       <main className="content">
         {tab === 'dashboard' && (
-          <Dashboard state={state} categorized={categorized} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
+          <Dashboard state={state} categorized={categorized} matchedTransfers={matchedTransfers} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
         )}
         {tab === 'transactions' && (
-          <TransactionsView state={state} categorized={categorized} update={update} filter={txFilter} setFilter={setTxFilter} />
+          <TransactionsView state={state} categorized={categorized} matchedTransfers={matchedTransfers} update={update} filter={txFilter} setFilter={setTxFilter} />
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
         {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}

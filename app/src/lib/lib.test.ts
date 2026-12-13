@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyMapping, guessMapping, parseAmount, parseCsvText, parseDate, toTransactions } from './csv';
 import { categorize } from './categorize';
 import { buildFlows } from './flows';
+import { findMatchedTransfers } from './transfers';
 import { DEFAULT_CATEGORIES, defaultRules, UNCAT_EXPENSE } from './defaults';
 import type { Account, AppState, Rule, Transaction } from '../types';
 
@@ -168,5 +169,32 @@ describe('normalizeState', () => {
     const s = normalizeState({ transactions: [{ id: '1', accountId: 'a', date: '2026-01-01', description: 'X', amount: -1, override: 'travel' }] });
     expect(s.transactions[0]).not.toHaveProperty('override');
     expect(s.imports).toEqual([]);
+  });
+});
+
+describe('findMatchedTransfers', () => {
+  const tx = (id: string, date: string, amount: number, accountId = 'a'): Transaction => ({ id, accountId, date, description: id, amount });
+
+  it('pairs equal and opposite amounts on the same date', () => {
+    const m = findMatchedTransfers([tx('out', '2025-01-05', -500, 'chk'), tx('in', '2025-01-05', 500, 'card'), tx('other', '2025-01-05', -20)]);
+    expect([...m].sort()).toEqual(['in', 'out']);
+  });
+
+  it('ignores different dates, same sign, or different amounts', () => {
+    expect(
+      findMatchedTransfers([
+        tx('a', '2025-01-05', -500),
+        tx('b', '2025-01-06', 500),
+        tx('c', '2025-01-07', 100),
+        tx('d', '2025-01-07', 100),
+        tx('e', '2025-01-08', -10),
+        tx('f', '2025-01-08', 10.01),
+      ]).size,
+    ).toBe(0);
+  });
+
+  it('uses each transaction in at most one pair, preferring other accounts', () => {
+    const m = findMatchedTransfers([tx('n1', '2025-01-05', -50, 'chk'), tx('p1', '2025-01-05', 50, 'chk'), tx('p2', '2025-01-05', 50, 'card')]);
+    expect([...m].sort()).toEqual(['n1', 'p2']);
   });
 });

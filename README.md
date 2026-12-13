@@ -10,6 +10,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 - **Sankey diagram** of income → spending categories → saved (or "from savings" in a deficit month), with date-range and account filters, hover details, and click-through to the underlying transactions.
 - **Substring rules**: search the Transactions tab for text like `trader joe`, pick a category, and click *Create rule*: every match is re-tagged at once. Rules are ordered (first match wins) and can be limited to an account, an account type, or money in/out. Every category comes from rules, with no one-off manual tagging. On any transaction, click *no rule · add* (or the rule it matched) to start a rule pre-filled from its description.
 - **Categories** are editable. Excluded categories (card payments, transfers between your own accounts, buying/selling investments) are left out of the diagram so money isn't counted twice.
+- **Matched transfers**: two transactions on the same date with equal and opposite amounts (e.g. a card payment leaving checking and arriving on the card) are treated as a matched pair and excluded from the diagram and totals. They're hidden on the Transactions tab too; tick *Matched transfers → Show* to see them, tagged *matched transfer*.
 - **Import history**: when each file was imported, into which account, the dates it covered, and how many rows were added, skipped as duplicates, or ignored. View or undo any single import.
 - **Sample data** to try it out without your own files.
 

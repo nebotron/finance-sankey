@@ -10,19 +10,21 @@ import { UNCAT_FILTER, type TxFilter } from './TransactionsView';
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
+  /** Ids of matched transfer pairs (same date, equal and opposite amounts), left out of the totals. */
+  matchedTransfers: Set<string>;
   onShowTransactions: (f: Partial<TxFilter>) => void;
   onGoImport: () => void;
 }
 
-export function Dashboard({ state, categorized, onShowTransactions, onGoImport }: Props) {
+export function Dashboard({ state, categorized, matchedTransfers, onShowTransactions, onGoImport }: Props) {
   const [preset, setPreset] = useState<RangePreset>('all');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [hiddenAccounts, setHiddenAccounts] = useState<Set<string>>(new Set());
 
   const range = resolveRange(preset, custom);
   const txs = useMemo(
-    () => state.transactions.filter((t) => !hiddenAccounts.has(t.accountId) && inRange(t.date, range)),
-    [state.transactions, hiddenAccounts, range.from, range.to],
+    () => state.transactions.filter((t) => !matchedTransfers.has(t.id) && !hiddenAccounts.has(t.accountId) && inRange(t.date, range)),
+    [state.transactions, matchedTransfers, hiddenAccounts, range.from, range.to],
   );
   const flows = useMemo(() => buildFlows(txs, categorized, state.categories), [txs, categorized, state.categories]);
   const months = useMemo(() => monthsSpanned(txs.map((t) => t.date)), [txs]);
@@ -130,7 +132,7 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Click a category to see its transactions. Transfers and card payments are excluded.</p>
+        <p className="hint">Click a category to see its transactions. Transfers and card payments are excluded, as are matched pairs (same date, equal and opposite amounts).</p>
       </section>
 
       <section className="card">

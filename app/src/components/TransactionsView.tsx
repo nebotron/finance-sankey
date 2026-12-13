@@ -16,6 +16,8 @@ export interface TxFilter {
   to?: string;
   /** Only transactions added by this import. */
   importId?: string;
+  /** Show matched transfer pairs (hidden by default). */
+  showMatched?: boolean;
 }
 
 export const UNCAT_FILTER = '__uncat';
@@ -23,6 +25,8 @@ export const UNCAT_FILTER = '__uncat';
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
+  /** Ids of matched transfer pairs (same date, equal and opposite amounts). */
+  matchedTransfers: Set<string>;
   update: Updater;
   filter: TxFilter;
   setFilter: (f: TxFilter) => void;
@@ -30,7 +34,7 @@ interface Props {
 
 const PAGE = 300;
 
-export function TransactionsView({ state, categorized, update, filter, setFilter }: Props) {
+export function TransactionsView({ state, categorized, matchedTransfers, update, filter, setFilter }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
@@ -67,6 +71,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
   const rows = useMemo(() => {
     const out = searchMatches.filter((t) => {
       if (!inRange(t.date, range)) return false;
+      if (!filter.showMatched && matchedTransfers.has(t.id)) return false;
       if (filter.importId && t.importId !== filter.importId) return false;
       if (!filter.categoryId) return true;
       const c = categorized.get(t.id)?.categoryId;
@@ -75,7 +80,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
     });
     out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     return out;
-  }, [searchMatches, categorized, filter.categoryId, filter.importId, range.from, range.to]);
+  }, [searchMatches, categorized, matchedTransfers, filter.showMatched, filter.categoryId, filter.importId, range.from, range.to]);
 
   const ruleMatches = useMemo(
     () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
@@ -143,6 +148,17 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
               </option>
             ))}
           </select>
+        </label>
+        <label className="field checkbox-field" title="Two transactions on the same date with equal and opposite amounts, e.g. a card payment and its receipt">
+          <span>Matched transfers</span>
+          <span className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={!!filter.showMatched}
+              onChange={(e) => setFilter({ ...filter, showMatched: e.target.checked })}
+            />
+            Show ({matchedTransfers.size})
+          </span>
         </label>
         {filter.importId && (
           <div className="field">
@@ -212,7 +228,14 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
               return (
                 <tr key={t.id}>
                   <td className="nowrap">{t.date}</td>
-                  <td className="desc">{t.description}</td>
+                  <td className="desc">
+                    {t.description}
+                    {matchedTransfers.has(t.id) && (
+                      <span className="tag matched-tag" title="Paired with an equal and opposite transaction on the same date; excluded from totals">
+                        matched transfer
+                      </span>
+                    )}
+                  </td>
                   <td className="nowrap muted">{accounts.get(t.accountId)?.name ?? '—'}</td>
                   <td className={`num nowrap ${t.amount >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(t.amount)}</td>
                   <td>
