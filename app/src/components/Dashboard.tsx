@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '../types';
 import type { Categorized } from '../lib/categorize';
-import { buildFlows } from '../lib/flows';
+import { buildFlows, monthlySeries, seriesTargetFor } from '../lib/flows';
 import { UNCAT_EXPENSE, UNCAT_INCOME } from '../lib/defaults';
 import { RANGE_LABELS, fmtMoney, fmtPct, inRange, monthsSpanned, resolveRange, type RangePreset } from '../lib/format';
-import { SankeyChart } from './SankeyChart';
+import { SankeyChart, type SankeySelection } from './SankeyChart';
+import { MonthlyChart } from './MonthlyChart';
 import { UNCAT_FILTER, type TxFilter } from './TransactionsView';
 
 interface Props {
@@ -26,6 +27,16 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
   );
   const flows = useMemo(() => buildFlows(txs, categorized, state.categories), [txs, categorized, state.categories]);
   const months = useMemo(() => monthsSpanned(txs.map((t) => t.date)), [txs]);
+  const [selected, setSelected] = useState<SankeySelection | null>(null);
+  const target = selected ? seriesTargetFor(selected.nodeId) : null;
+  const series = useMemo(
+    () => (target ? monthlySeries(txs, categorized, state.categories, target) : []),
+    [txs, categorized, state.categories, selected?.nodeId],
+  );
+  const monthlyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) monthlyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [selected?.key]);
 
   if (!state.transactions.length) {
     return (
@@ -126,12 +137,39 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
           </ul>
         </div>
         {flows.nodes.length ? (
-          <SankeyChart nodes={flows.nodes} links={flows.links} income={flows.income} onNodeClick={drill} />
+          <SankeyChart
+            nodes={flows.nodes}
+            links={flows.links}
+            income={flows.income}
+            selectedKey={selected?.key ?? null}
+            onSelect={(sel) => setSelected((cur) => (cur?.key === sel.key ? null : sel))}
+          />
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Click a category to see its transactions. Transfers and card payments are excluded.</p>
+        <p className="hint">Tap any part of the diagram to chart it month by month. Transfers and card payments are excluded.</p>
       </section>
+
+      {selected && target && (
+        <div ref={monthlyRef}>
+          <MonthlyChart
+            title={selected.title}
+            subtitle={`${RANGE_LABELS[preset]}${
+              target.kind === 'saved' || target.kind === 'shortfall'
+                ? target.kind === 'saved'
+                  ? ' · income minus spending; below zero means drawing from savings'
+                  : ' · spending minus income; below zero means money saved'
+                : target.kind === 'hub'
+                  ? ' · income, or spending when it was higher'
+                  : ''
+            }`}
+            group={selected.group}
+            points={series}
+            onViewTransactions={target.kind === 'category' ? () => drill(target.categoryId) : undefined}
+            onClose={() => setSelected(null)}
+          />
+        </div>
+      )}
 
       <section className="card">
         <h2>By category</h2>

@@ -7,11 +7,12 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 ## Features
 
 - **Import** CSVs from any bank: header row, date, description, and amount (or separate debit/credit columns) are auto-detected, with a preview and manual overrides. Mappings are remembered per file format. Re-importing overlapping date ranges skips duplicates.
-- **Sankey diagram** of income → spending categories → saved (or "from savings" in a deficit month), with date-range and account filters, hover details, and click-through to the underlying transactions.
+- **Sankey diagram** of income → spending categories → saved (or "from savings" in a deficit month), with date-range and account filters, hover details. Tap any node or flow to chart its value month by month, then jump to the underlying transactions.
 - **Substring rules**: search the Transactions tab for text like `trader joe`, pick a category, and click *Create rule*: every match is re-tagged at once. Rules are ordered (first match wins) and can be limited to an account, an account type, or money in/out. Every category comes from rules, with no one-off manual tagging. On any transaction, click *no rule · add* (or the rule it matched) to start a rule pre-filled from its description.
 - **Categories** are editable. Excluded categories (card payments, transfers between your own accounts, buying/selling investments) are left out of the diagram so money isn't counted twice.
-- **Import history**: when each file was imported, into which account, the dates it covered, and how many rows were added, skipped as duplicates, or ignored. View or undo any single import.
+- **Import history**: when each file was imported, into which account, the dates it covered, and how many rows were added, skipped as duplicates, or ignored. View any single import, move it to a different account, or remove it.
 - **Sample data** to try it out without your own files.
+- **Retirement planner**: enter a starting portfolio and how many years it must last. It optimizes a stock → bond/cash glide path and a performance-based withdrawal rule against every historical start year since 1928 (annual S&P 500, 10-year Treasury, T-bill and CPI data from A. Damodaran, NYU Stern), then shows the distribution of monthly withdrawals in today's dollars, a comparison with common allocations, and every historical retirement. Risk tolerance, income smoothing and fees are adjustable, and the glide path can be customized by hand.
 
 ## Tips
 
