@@ -7,8 +7,9 @@ import { ImportView } from './components/ImportView';
 import { TransactionsView, type TxFilter } from './components/TransactionsView';
 import { RulesView } from './components/RulesView';
 import { SettingsView } from './components/SettingsView';
+import { RetirementView } from './components/RetirementView';
 
-export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'settings';
+export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'retirement' | 'settings';
 export type Updater = (fn: (s: AppState) => AppState) => void;
 
 const TABS: { id: Tab; label: string }[] = [
@@ -16,6 +17,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'transactions', label: 'Transactions' },
   { id: 'rules', label: 'Rules' },
   { id: 'import', label: 'Import' },
+  { id: 'retirement', label: 'Retirement' },
   { id: 'settings', label: 'Data & categories' },
 ];
 
@@ -118,6 +120,7 @@ export default function App() {
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
         {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} />}
+        {tab === 'retirement' && <RetirementView />}
         {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} replaceState={setState} />}
       </main>
     </div>

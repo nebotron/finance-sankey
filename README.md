@@ -11,6 +11,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 - **Substring rules**: search the Transactions tab for text like `trader joe`, pick a category, and click *Create rule*: every match is re-tagged at once. Rules are ordered (first match wins) and can be limited to an account, an account type, or money in/out. You can also set the category on one transaction by hand, which overrides rules.
 - **Categories** are editable. Excluded categories (card payments, transfers between your own accounts, buying/selling investments) are left out of the diagram so money isn't counted twice.
 - **Sample data** to try it out without your own files.
+- **Retirement planner**: enter a starting portfolio and how many years it must last. It optimizes a stock → bond/cash glide path and a performance-based withdrawal rule against every historical start year since 1928 (annual S&P 500, 10-year Treasury, T-bill and CPI data from A. Damodaran, NYU Stern), then shows the distribution of monthly withdrawals in today's dollars, a comparison with common allocations, and every historical retirement. Risk tolerance, income smoothing and fees are adjustable, and the glide path can be customized by hand.
 
 ## Tips
 
