@@ -8,6 +8,8 @@ interface Props {
   group: FlowGroup;
   points: MonthPoint[];
   onViewTransactions?: () => void;
+  /** When set, tapping a month's bar opens that month's transactions. */
+  onViewMonth?: (month: string) => void;
   onClose: () => void;
 }
 
@@ -34,7 +36,7 @@ const fmtAxis = (n: number) => {
 const PAD = { top: 16, right: 12, bottom: 34, left: 56 };
 const HEIGHT = 240;
 
-export function MonthlyChart({ title, subtitle, group, points, onViewTransactions, onClose }: Props) {
+export function MonthlyChart({ title, subtitle, group, points, onViewTransactions, onViewMonth, onClose }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [active, setActive] = useState<number | null>(null);
@@ -180,7 +182,20 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
                   width={band}
                   height={plotH}
                   tabIndex={0}
-                  aria-label={`${monthLabel(p.month).long}: ${fmtMoneyExact(p.value)}`}
+                  role={onViewMonth ? 'button' : undefined}
+                  aria-label={`${monthLabel(p.month).long}: ${fmtMoneyExact(p.value)}${onViewMonth ? ', view transactions' : ''}`}
+                  style={onViewMonth ? { cursor: 'pointer' } : undefined}
+                  onClick={onViewMonth ? () => onViewMonth(p.month) : undefined}
+                  onKeyDown={
+                    onViewMonth
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onViewMonth(p.month);
+                          }
+                        }
+                      : undefined
+                  }
                   onPointerMove={() => setActive(i)}
                   onPointerDown={() => setActive(i)}
                   onFocus={() => setActive(i)}
@@ -209,7 +224,12 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
           </div>
         )}
       </div>
-      {n > 1 && <p className="hint">Dashed line: monthly average. Tap a bar for its exact value.</p>}
+      {n > 0 && (
+        <p className="hint">
+          {n > 1 ? 'Dashed line: monthly average. ' : ''}
+          {onViewMonth ? 'Tap a bar to see that month’s transactions.' : 'Tap a bar for its exact value.'}
+        </p>
+      )}
     </section>
   );
 }

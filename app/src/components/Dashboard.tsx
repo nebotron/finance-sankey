@@ -63,6 +63,15 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
   const uncatCount = uncategorized.reduce((a, t) => a + t.ownCount, 0);
 
   const drill = (categoryId: string) => onShowTransactions({ categoryId, from: range.from, to: range.to });
+  const drillMonth = (categoryId: string, month: string) => {
+    const [y, m] = month.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    let from = `${month}-01`;
+    let to = `${month}-${String(last).padStart(2, '0')}`;
+    if (range.from && range.from > from) from = range.from;
+    if (range.to && range.to < to) to = range.to;
+    onShowTransactions({ categoryId, from, to });
+  };
 
   return (
     <div className="dashboard">
@@ -160,6 +169,7 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
             group={selected.group}
             points={series}
             onViewTransactions={target.kind === 'category' ? () => drill(target.categoryId) : undefined}
+            onViewMonth={target.kind === 'category' ? (month) => drillMonth(target.categoryId, month) : undefined}
             onClose={() => setSelected(null)}
           />
         </div>
