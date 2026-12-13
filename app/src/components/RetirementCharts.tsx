@@ -281,20 +281,31 @@ export function FanChart({ bands, highlight, highlightLabel }: { bands: Band[]; 
 
 /* ---------- Histogram ---------- */
 
-export function Histogram({ bins, total, markers }: { bins: { from: number; to: number; count: number }[]; total: number; markers: { label: string; value: number }[] }) {
+export function Histogram({
+  bins,
+  total,
+  markers,
+}: {
+  bins: { from: number; to: number; count: number }[];
+  total: number;
+  markers: { label: string; value: number; accent?: boolean }[];
+}) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const plotW = width - M.l - M.r;
   const plotH = H - M.t - M.b;
   if (!bins.length) return null;
-  const lo = bins[0].from;
-  const hi = bins[bins.length - 1].to;
+  // Widen the axis, a whole bin at a time, so every marker (e.g. current expenses) is on the chart.
+  const binW = bins[0].to - bins[0].from;
+  const vals = markers.map((m) => m.value).filter(Number.isFinite);
+  const lo = Math.min(bins[0].from, Math.floor(Math.min(...vals, Infinity) / binW) * binW);
+  const hi = Math.max(bins[bins.length - 1].to, (Math.floor(Math.max(...vals, -Infinity) / binW) + 1) * binW);
   const x = (v: number) => ((v - lo) / (hi - lo)) * plotW;
   const maxShare = Math.max(...bins.map((b) => b.count / total));
   const ticks = niceTicks(maxShare * 100, 4).map((t) => t / 100);
   const top = ticks[ticks.length - 1] || 1;
   const y = (v: number) => plotH - (v / top) * plotH;
-  const bw = plotW / bins.length;
+  const bw = (binW / (hi - lo)) * plotW;
   const xTicks = niceTicks(hi, 6).filter((t) => t >= lo && t <= hi);
   return (
     <div className="chart-wrap" ref={ref}>
@@ -318,7 +329,7 @@ export function Histogram({ bins, total, markers }: { bins: { from: number; to: 
         {bins.map((b, i) => {
           const h = plotH - y(b.count / total);
           const r = Math.min(4, h, (bw - 2) / 2);
-          const x0 = i * bw + 1;
+          const x0 = x(b.from) + 1;
           const w = Math.max(1, bw - 2);
           const y0 = plotH - h;
           return (
@@ -329,21 +340,22 @@ export function Histogram({ bins, total, markers }: { bins: { from: number; to: 
                   d={`M${x0},${plotH}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + w - r}Q${x0 + w},${y0} ${x0 + w},${y0 + r}V${plotH}Z`}
                 />
               )}
-              <rect className="hit" x={i * bw} y={0} width={bw} height={plotH} />
+              <rect className="hit" x={x(b.from)} y={0} width={bw} height={plotH} />
             </g>
           );
         })}
-        {markers.map((m, i) => (
-          <g key={m.label} transform={`translate(${x(m.value)},0)`} className="marker">
+        {markers.map((m) => (
+          <g key={m.label} transform={`translate(${x(m.value)},0)`} className={m.accent ? 'marker accent' : 'marker'}>
             <line y1={0} y2={plotH} />
-            <text y={12 + i * 14} x={4}>
+            {/* Vertical label reading bottom-to-top, just left of the line, hanging from the top. */}
+            <text transform="rotate(-90)" x={-4} y={-5} textAnchor="end">
               {m.label} {shortMoney(m.value)}
             </text>
           </g>
         ))}
       </ChartFrame>
       {hover !== null && (
-        <Tooltip x={M.l + (hover + 0.5) * bw} y={M.t + 30} width={width}>
+        <Tooltip x={M.l + x(bins[hover].from) + bw / 2} y={M.t + 30} width={width}>
           <div className="tip-value">{fmtPct(bins[hover].count / total)} of months</div>
           <div className="tip-detail">
             {fmtMoney(bins[hover].from)} – {hover === bins.length - 1 ? 'and up' : fmtMoney(bins[hover].to)} per month

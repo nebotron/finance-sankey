@@ -112,7 +112,8 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const s = l.source as N;
             const t = l.target as N;
             const key = `${s.id}->${t.id}`;
-            const other = s.id === HUB_ID ? t : s;
+            // The link carries the value of its end farther from the hub (the child, for nested categories).
+            const other = Math.abs(t.column) > Math.abs(s.column) ? t : s;
             const select = () =>
               onSelect?.({ key, nodeId: other.id, title: `${s.name} → ${t.name}`, group: l.group });
             const dim = hover !== null && hover !== key && s.id !== hover && t.id !== hover;

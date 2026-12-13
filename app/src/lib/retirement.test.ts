@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averageRealReturn, benchmarkStrategies, evaluatePlan, vanguardGlide, vanguardStrategy, withdrawalFraction } from './retirement';
+import { averageRealReturn, benchmarkStrategies, buildHistogram, evaluatePlan, vanguardGlide, vanguardStrategy, withdrawalFraction } from './retirement';
 
 describe('withdrawalFraction', () => {
   it('spends 1/n at zero rate and everything in the last year', () => {
@@ -47,5 +47,19 @@ describe('retirement plan', () => {
     const plan = { initial: 1_200_000, years: 10, fee: 0 };
     const r = evaluatePlan({ glide: Array(10).fill(0), planningRate: 0, bondShare: 0 }, plan);
     expect(r.firstYearMonthly).toBeCloseTo(10_000);
+  });
+});
+
+describe('buildHistogram', () => {
+  it('uses $1k-wide buckets aligned to whole thousands', () => {
+    const bins = buildHistogram([2300, 2900, 3100, 5600, 9000], 6200);
+    expect(bins.map((b) => [b.from, b.to])).toEqual([
+      [2000, 3000],
+      [3000, 4000],
+      [4000, 5000],
+      [5000, 6000],
+      [6000, 7000],
+    ]);
+    expect(bins.map((b) => b.count)).toEqual([2, 1, 0, 1, 1]);
   });
 });
