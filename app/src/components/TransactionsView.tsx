@@ -18,6 +18,8 @@ export interface TxFilter {
   to?: string;
   /** Only transactions added by this import. */
   importId?: string;
+  /** Show matched transfer pairs (hidden by default). */
+  showMatched?: boolean;
 }
 
 export const UNCAT_FILTER = '__uncat';
@@ -25,6 +27,8 @@ export const UNCAT_FILTER = '__uncat';
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
+  /** Ids of matched transfer pairs (equal and opposite amounts up to 4 days apart). */
+  matchedTransfers: Set<string>;
   update: Updater;
   filter: TxFilter;
   setFilter: (f: TxFilter) => void;
@@ -40,7 +44,7 @@ const isSort = (v: unknown): v is { key: SortKey; dir: SortDir } =>
   ['date', 'amount'].includes((v as { key: string }).key) &&
   ['asc', 'desc'].includes((v as { dir: string }).dir);
 
-export function TransactionsView({ state, categorized, update, filter, setFilter }: Props) {
+export function TransactionsView({ state, categorized, matchedTransfers, update, filter, setFilter }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
   const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
@@ -85,6 +89,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
   const rows = useMemo(() => {
     const out = searchMatches.filter((t) => {
       if (!inRange(t.date, range)) return false;
+      if (!filter.showMatched && matchedTransfers.has(t.id)) return false;
       if (filter.importId && t.importId !== filter.importId) return false;
       if (!filter.categoryId) return true;
       const c = categorized.get(t.id)?.categoryId;
@@ -96,7 +101,7 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
     // Amount sorts by signed value; ties fall back to newest first.
     out.sort(sort.key === 'date' ? (a, b) => sign * byDate(a, b) : (a, b) => sign * (a.amount - b.amount) || -byDate(a, b));
     return out;
-  }, [searchMatches, categorized, filter.categoryId, filterIds, filter.importId, range.from, range.to, sort]);
+  }, [searchMatches, categorized, matchedTransfers, filter.showMatched, filter.categoryId, filterIds, filter.importId, range.from, range.to, sort]);
 
   /** Clicking the active column flips its direction; a new column starts descending (newest / largest first). */
   const toggleSort = (key: SortKey) => {
@@ -206,6 +211,17 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
             ))}
           </select>
         </label>
+        <label className="field checkbox-field" title="Two transactions up to 4 days apart with equal and opposite amounts, e.g. a card payment and its receipt">
+          <span>Matched transfers</span>
+          <span className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={!!filter.showMatched}
+              onChange={(e) => setFilter({ ...filter, showMatched: e.target.checked })}
+            />
+            Show ({matchedTransfers.size})
+          </span>
+        </label>
         {filter.importId && (
           <div className="field">
             <span>Import</span>
@@ -286,7 +302,14 @@ export function TransactionsView({ state, categorized, update, filter, setFilter
               return (
                 <tr key={t.id}>
                   <td className="nowrap">{t.date}</td>
-                  <td className="desc">{t.description}</td>
+                  <td className="desc">
+                    {t.description}
+                    {matchedTransfers.has(t.id) && (
+                      <span className="tag matched-tag" title="Paired with an equal and opposite transaction up to 4 days apart; excluded from totals">
+                        matched transfer
+                      </span>
+                    )}
+                  </td>
                   <td className="nowrap muted">{accounts.get(t.accountId)?.name ?? '—'}</td>
                   <td className={`num nowrap ${t.amount >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(t.amount)}</td>
                   <td>

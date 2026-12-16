@@ -3,6 +3,7 @@ import type { AppState } from './types';
 import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
 import { averageMonthlyExpenses } from './lib/flows';
+import { findMatchedTransfers } from './lib/transfers';
 import { Dashboard } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
 import { TransactionsView, UNCAT_FILTER, type TxFilter } from './components/TransactionsView';
@@ -35,7 +36,8 @@ function isTxFilter(v: unknown): v is TxFilter {
     typeof f.accountId === 'string' &&
     optStr(f.from) &&
     optStr(f.to) &&
-    optStr(f.importId)
+    optStr(f.importId) &&
+    (f.showMatched === undefined || typeof f.showMatched === 'boolean')
   );
 }
 
@@ -202,9 +204,19 @@ export default function App() {
     [state?.transactions, state?.rules, state?.accounts, validCategories],
   );
 
+  // Pairs with equal and opposite amounts up to 4 days apart: left out of every total.
+  const matchedTransfers = useMemo(() => findMatchedTransfers(state?.transactions ?? []), [state?.transactions]);
+
   const expenses = useMemo(
-    () => (state ? averageMonthlyExpenses(state.transactions, categorized, state.categories) : null),
-    [state?.transactions, state?.categories, categorized],
+    () =>
+      state
+        ? averageMonthlyExpenses(
+            state.transactions.filter((t) => !matchedTransfers.has(t.id)),
+            categorized,
+            state.categories,
+          )
+        : null,
+    [state?.transactions, state?.categories, categorized, matchedTransfers],
   );
 
   const showTransactions = useCallback(
@@ -251,10 +263,10 @@ export default function App() {
       {saveError && <div className="banner error">Couldn't save to browser storage: {saveError}</div>}
       <main className="content">
         {tab === 'dashboard' && (
-          <Dashboard state={state} categorized={categorized} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
+          <Dashboard state={state} categorized={categorized} matchedTransfers={matchedTransfers} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
         )}
         {tab === 'transactions' && (
-          <TransactionsView state={state} categorized={categorized} update={update} filter={txFilter} setFilter={setTxFilter} />
+          <TransactionsView state={state} categorized={categorized} matchedTransfers={matchedTransfers} update={update} filter={txFilter} setFilter={setTxFilter} />
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
         {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}

@@ -699,3 +699,7 @@ details.card[open] summary { margin-bottom: 8px; }
 
 .table .parent-row td:first-child { font-weight: 600; }
 .parent-select { width: 12rem; }
+
+.field > span.checkbox-row { font-weight: 400; color: var(--text-primary);
+  display: flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }
+.tag.matched-tag { margin-left: 8px; display: inline-block; vertical-align: middle; }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyMapping, guessMapping, parseAmount, parseCsvText, parseDate, toTransactions } from './csv';
 import { categorize } from './categorize';
 import { buildFlows, monthKeys, monthlySeries, seriesTargetFor } from './flows';
+import { findMatchedTransfers } from './transfers';
 import { DEFAULT_CATEGORIES, defaultRules, UNCAT_EXPENSE } from './defaults';
 import type { Account, AppState, Rule, Transaction } from '../types';
 
@@ -486,5 +487,38 @@ describe('backup with nested categories and overrides', () => {
     const old = { version: 1, accounts: [], transactions: [], categories: DEFAULT_CATEGORIES.filter((c) => c.id !== 'expenses').map(({ parentId: _p, ...c }) => c) };
     const b = parseBackup(JSON.stringify(old));
     expect(b.categories.find((c) => c.id === 'groceries')?.parentId).toBe('expenses');
+  });
+});
+
+describe('findMatchedTransfers', () => {
+  const tx = (id: string, date: string, amount: number, accountId = 'a'): Transaction => ({ id, accountId, date, description: id, amount });
+
+  it('pairs equal and opposite amounts on the same date', () => {
+    const m = findMatchedTransfers([tx('out', '2025-01-05', -500, 'chk'), tx('in', '2025-01-05', 500, 'card'), tx('other', '2025-01-05', -20)]);
+    expect([...m].sort()).toEqual(['in', 'out']);
+  });
+
+  it('ignores dates more than 4 days apart, same sign, or different amounts', () => {
+    expect(
+      findMatchedTransfers([
+        tx('a', '2025-01-05', -500),
+        tx('b', '2025-01-10', 500),
+        tx('c', '2025-01-07', 100),
+        tx('d', '2025-01-07', 100),
+        tx('e', '2025-01-08', -10),
+        tx('f', '2025-01-08', 10.01),
+      ]).size,
+    ).toBe(0);
+  });
+
+  it('uses each transaction in at most one pair, preferring other accounts', () => {
+    const m = findMatchedTransfers([tx('n1', '2025-01-05', -50, 'chk'), tx('p1', '2025-01-05', 50, 'chk'), tx('p2', '2025-01-05', 50, 'card')]);
+    expect([...m].sort()).toEqual(['n1', 'p2']);
+  });
+
+  it('pairs up to 4 days apart, preferring the closest date', () => {
+    expect([...findMatchedTransfers([tx('out', '2025-01-30', -75, 'chk'), tx('in', '2025-02-03', 75, 'card')])].sort()).toEqual(['in', 'out']);
+    const m = findMatchedTransfers([tx('n', '2025-01-05', -75, 'chk'), tx('far', '2025-01-08', 75, 'card'), tx('near', '2025-01-06', 75, 'card')]);
+    expect([...m].sort()).toEqual(['n', 'near']);
   });
 });

@@ -12,6 +12,8 @@ import { UNCAT_FILTER, type TxFilter } from './TransactionsView';
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
+  /** Ids of matched transfer pairs (equal and opposite amounts up to 4 days apart), left out of the totals. */
+  matchedTransfers: Set<string>;
   onShowTransactions: (f: Partial<TxFilter>) => void;
   onGoImport: () => void;
 }
@@ -20,7 +22,7 @@ const isPreset = (v: unknown): v is RangePreset => typeof v === 'string' && Obje
 const isCustom = (v: unknown): v is { from: string; to: string } =>
   !!v && typeof v === 'object' && typeof (v as { from?: unknown }).from === 'string' && typeof (v as { to?: unknown }).to === 'string';
 
-export function Dashboard({ state, categorized, onShowTransactions, onGoImport }: Props) {
+export function Dashboard({ state, categorized, matchedTransfers, onShowTransactions, onGoImport }: Props) {
   const [preset, setPreset] = usePersistentState<RangePreset>('overview-range', 'all', isPreset);
   const [custom, setCustom] = usePersistentState('overview-custom-range', { from: '', to: '' }, isCustom);
   const [hiddenList, setHiddenList] = usePersistentState<string[]>('overview-hidden-accounts', [], isStringArray);
@@ -29,8 +31,8 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
 
   const range = resolveRange(preset, custom);
   const txs = useMemo(
-    () => state.transactions.filter((t) => !hiddenAccounts.has(t.accountId) && inRange(t.date, range)),
-    [state.transactions, hiddenAccounts, range.from, range.to],
+    () => state.transactions.filter((t) => !matchedTransfers.has(t.id) && !hiddenAccounts.has(t.accountId) && inRange(t.date, range)),
+    [state.transactions, matchedTransfers, hiddenAccounts, range.from, range.to],
   );
   const flows = useMemo(() => buildFlows(txs, categorized, state.categories), [txs, categorized, state.categories]);
   const [selected, setSelected] = useState<SankeySelection | null>(null);
@@ -150,7 +152,7 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Tap any part of the diagram to chart it month by month. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded.</p>
+        <p className="hint">Tap any part of the diagram to chart it month by month. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded, as are matched pairs (equal and opposite amounts up to 4 days apart).</p>
       </section>
 
       {selected && target && (
