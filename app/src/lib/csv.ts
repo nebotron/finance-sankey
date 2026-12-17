@@ -1,7 +1,10 @@
 import Papa from 'papaparse';
+import { normalizeVenmo } from './venmo';
 import type { AccountType, ColumnMapping, Transaction } from '../types';
 
 export function parseCsvText(text: string): string[][] {
+  const venmo = normalizeVenmo(text.replace(/^\uFEFF/, ''));
+  if (venmo) return venmo;
   const result = Papa.parse<string[]>(text.replace(/^﻿/, ''), { skipEmptyLines: 'greedy' });
   return result.data.map((row) => row.map((c) => (c ?? '').trim()));
 }

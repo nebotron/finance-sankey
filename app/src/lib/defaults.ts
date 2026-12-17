@@ -2,6 +2,10 @@ import type { AppState, Category, Rule, RuleDirection, RuleScope } from '../type
 
 export const UNCAT_INCOME = 'uncat-income';
 export const UNCAT_EXPENSE = 'uncat-expense';
+/** The category shown in its own color as taxes. */
+export const TAX_CATEGORY_ID = 'taxes';
+/** Default parent for all spending except taxes. */
+export const EXPENSES_GROUP_ID = 'expenses';
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'salary', name: 'Salary', kind: 'income' },
@@ -10,19 +14,20 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: UNCAT_INCOME, name: 'Other income', kind: 'income' },
 
   { id: 'taxes', name: 'Taxes', kind: 'expense' },
-  { id: 'rent', name: 'Rent & mortgage', kind: 'expense' },
-  { id: 'utilities', name: 'Utilities', kind: 'expense' },
-  { id: 'groceries', name: 'Groceries', kind: 'expense' },
-  { id: 'restaurants', name: 'Restaurants', kind: 'expense' },
-  { id: 'transport', name: 'Transportation', kind: 'expense' },
-  { id: 'shopping', name: 'Shopping', kind: 'expense' },
-  { id: 'travel', name: 'Travel', kind: 'expense' },
-  { id: 'entertainment', name: 'Entertainment', kind: 'expense' },
-  { id: 'subscriptions', name: 'Subscriptions', kind: 'expense' },
-  { id: 'health', name: 'Health', kind: 'expense' },
-  { id: 'insurance', name: 'Insurance', kind: 'expense' },
-  { id: 'fees', name: 'Fees & interest', kind: 'expense' },
-  { id: UNCAT_EXPENSE, name: 'Uncategorized', kind: 'expense' },
+  { id: EXPENSES_GROUP_ID, name: 'Expenses', kind: 'expense' },
+  { id: 'rent', name: 'Rent & mortgage', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'utilities', name: 'Utilities', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'groceries', name: 'Groceries', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'restaurants', name: 'Restaurants', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'transport', name: 'Transportation', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'shopping', name: 'Shopping', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'travel', name: 'Travel', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'entertainment', name: 'Entertainment', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'subscriptions', name: 'Subscriptions', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'health', name: 'Health', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'insurance', name: 'Insurance', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'fees', name: 'Fees & interest', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: UNCAT_EXPENSE, name: 'Uncategorized', kind: 'expense', parentId: EXPENSES_GROUP_ID },
 
   { id: 'transfer', name: 'Transfers & card payments', kind: 'transfer' },
   { id: 'investments', name: 'Investment buys/sells', kind: 'transfer' },
@@ -74,7 +79,7 @@ export function defaultRules(): Rule[] {
 
 export function emptyState(): AppState {
   return {
-    version: 1,
+    version: 2,
     accounts: [],
     transactions: [],
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),

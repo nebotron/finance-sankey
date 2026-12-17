@@ -4,7 +4,7 @@ import { UNCAT_EXPENSE, UNCAT_INCOME } from './defaults';
 export interface Categorized {
   categoryId: string;
   /** How the category was chosen. */
-  source: 'rule' | 'default';
+  source: 'override' | 'rule' | 'default';
   ruleId?: string;
 }
 
@@ -29,6 +29,9 @@ export function categorize(
   accounts: Map<string, Account>,
   validCategories?: Set<string>,
 ): Categorized {
+  if (tx.override && (!validCategories || validCategories.has(tx.override))) {
+    return { categoryId: tx.override, source: 'override' };
+  }
   const account = accounts.get(tx.accountId);
   for (const rule of rules) {
     if (validCategories && !validCategories.has(rule.categoryId)) continue;

@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git push origin main)",
+      "Bash(git push -q origin main)",
+      "Bash(git push origin HEAD:main)",
+      "Bash(git push -q origin HEAD:main)",
+      "Bash(git push -q origin HEAD:main && git log --oneline -1 origin/main)"
+    ]
+  },
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "Pushing finished work to the main branch of this repository with a plain, non-force git push (for example `git push origin HEAD:main`). The repository owner requires this in CLAUDE.md: GitHub Pages serves the built site from main. Force pushes, deleting main, or rewriting its history stay blocked."
+    ]
+  }
+}

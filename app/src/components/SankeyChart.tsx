@@ -11,7 +11,18 @@ interface Props {
   nodes: FlowNode[];
   links: FlowLink[];
   income: number;
-  onNodeClick?: (categoryId: string) => void;
+  /** Called when a node or link is tapped, with the element's key and display info. */
+  onSelect?: (sel: SankeySelection) => void;
+  selectedKey?: string | null;
+}
+
+export interface SankeySelection {
+  /** Node id, or `source->target` for a link. */
+  key: string;
+  /** The node whose values the selection represents (a link's non-hub end). */
+  nodeId: string;
+  title: string;
+  group: FlowGroup;
 }
 
 interface Tip {
@@ -26,11 +37,12 @@ interface Tip {
 const LABEL_GUTTER = 170;
 const TOP = 30;
 
-export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
+export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const [tip, setTip] = useState<Tip | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hoverState, setHover] = useState<string | null>(null);
+  const hover = hoverState ?? selectedKey;
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -40,9 +52,11 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const rightCount = nodes.filter((n) => n.group !== 'income' && n.group !== 'shortfall' && n.group !== 'hub').length;
-  const leftCount = nodes.length - rightCount - 1;
-  const height = Math.max(340, Math.max(rightCount, leftCount) * 46 + TOP + 10);
+  const perColumn = new Map<number, number>();
+  for (const n of nodes) perColumn.set(n.column, (perColumn.get(n.column) ?? 0) + 1);
+  const tallest = Math.max(0, ...perColumn.values());
+  const height = Math.max(340, tallest * 46 + TOP + 24);
+  const minColumn = Math.min(0, ...nodes.map((n) => n.column));
 
   const layout = useMemo(() => {
     if (!nodes.length) return null;
@@ -51,12 +65,14 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
       .nodeWidth(12)
       .nodePadding(30)
       .nodeSort(null)
+      // Place nodes by their position in the category tree, so nested categories line up in columns either side of the hub.
+      .nodeAlign((n) => (n as N).column - minColumn)
       .extent([
         [LABEL_GUTTER, TOP],
-        [width - LABEL_GUTTER, height - 10],
+        [width - LABEL_GUTTER, height - 24],
       ]);
     return gen({ nodes: nodes.map((n) => ({ ...n })), links: links.map((l) => ({ ...l })) });
-  }, [nodes, links, width, height]);
+  }, [nodes, links, width, height, minColumn]);
 
   if (!layout) return null;
   const path = sankeyLinkHorizontal<FlowNode, FlowLink>();
@@ -96,17 +112,23 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
             const s = l.source as N;
             const t = l.target as N;
             const key = `${s.id}->${t.id}`;
+            // The link carries the value of its end farther from the hub (the child, for nested categories).
+            const other = Math.abs(t.column) > Math.abs(s.column) ? t : s;
+            const select = () =>
+              onSelect?.({ key, nodeId: other.id, title: `${s.name} → ${t.name}`, group: l.group });
             const dim = hover !== null && hover !== key && s.id !== hover && t.id !== hover;
             return (
               <path
                 key={key}
                 d={path(l) ?? undefined}
-                className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}`}
+                className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}${onSelect ? ' clickable' : ''}`}
                 strokeWidth={Math.max(1.5, l.width ?? 1)}
+                onClick={select}
                 onPointerMove={(e) => {
                   setHover(key);
                   showTip(e, { value: l.value, title: `${s.name} → ${t.name}`, detail: `${pctOfIncome(l.value)} of income`, group: l.group });
                 }}
+                onPointerLeave={hideTip}
               />
             );
           })}
@@ -118,8 +140,9 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
             const y0 = n.y0 ?? 0;
             const y1 = n.y1 ?? 0;
             const isHub = n.id === HUB_ID;
-            const isLeft = !isHub && x0 < width / 2;
-            const clickable = !!n.categoryId && !!onNodeClick;
+            const isLeft = n.column < 0;
+            const clickable = !!onSelect;
+            const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
             const cy = (y0 + y1) / 2;
             const labelX = isLeft ? x0 - 8 : x1 + 8;
             return (
@@ -137,12 +160,13 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
                   setHover(n.id);
                   showTip(e, nodeTip(n));
                 }}
+                onPointerLeave={hideTip}
                 onBlur={hideTip}
-                onClick={() => clickable && onNodeClick!(n.categoryId!)}
+                onClick={select}
                 onKeyDown={(e) => {
                   if (clickable && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
-                    onNodeClick!(n.categoryId!);
+                    select();
                   }
                 }}
               >
