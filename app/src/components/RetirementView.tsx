@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { benchmarkStrategies, evaluatePlan, VANGUARD, vanguardEquityAtAge, vanguardStrategy, withdrawalFraction, type PlanInputs, type PlanResult, type Strategy } from '../lib/retirement';
+import { benchmarkStrategies, evaluatePlan, optimizeForRisk, VANGUARD, vanguardStrategy, withdrawalFraction, type PlanInputs, type PlanResult, type Strategy } from '../lib/retirement';
 import { MARKET_HISTORY } from '../lib/marketHistory';
 import { fmtMoney, fmtPct } from '../lib/format';
 import { FanChart, GlideChart, Histogram } from './RetirementCharts';
@@ -7,12 +7,13 @@ import { FanChart, GlideChart, Histogram } from './RetirementCharts';
 interface Settings {
   initial: number;
   years: number;
-  age: number;
   feePct: number;
+  /** 0–100: weight on the 5th percentile vs. the median. */
+  risk: number;
 }
 
 const STORE_KEY = 'finance-sankey/retirement-v1';
-const DEFAULTS: Settings = { initial: 1_000_000, years: 30, age: 65, feePct: VANGUARD.expenseRatio * 100 };
+const DEFAULTS: Settings = { initial: 1_000_000, years: 30, feePct: VANGUARD.expenseRatio * 100, risk: 50 };
 const FIRST_YEAR = MARKET_HISTORY[0].year;
 const LAST_YEAR = MARKET_HISTORY[MARKET_HISTORY.length - 1].year;
 
@@ -21,45 +22,46 @@ function loadSettings(): Settings {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
     if (!raw) return DEFAULTS;
     const pick = (k: keyof Settings) => (typeof raw[k] === 'number' && Number.isFinite(raw[k]) ? raw[k] : DEFAULTS[k]);
-    return { initial: pick('initial'), years: pick('years'), age: pick('age'), feePct: pick('feePct') };
+    return { initial: pick('initial'), years: pick('years'), feePct: pick('feePct'), risk: clampRisk(pick('risk')) };
   } catch {
     return DEFAULTS;
   }
 }
 
+const clampRisk = (r: number) => Math.min(100, Math.max(0, Math.round(r)));
+
 function toInputs(s: Settings): PlanInputs {
   return {
     initial: s.initial > 0 ? s.initial : DEFAULTS.initial,
     years: Math.min(60, Math.max(2, Math.round(s.years))),
-    age: clampAge(s.age),
     fee: Math.max(0, s.feePct) / 100,
   };
 }
 
-const clampAge = (a: number) => Math.min(100, Math.max(18, Math.round(a)));
+function describeGlide(glide: number[]): string {
+  const first = glide[0];
+  const last = glide[glide.length - 1];
+  if (Math.abs(first - last) < 1e-6) return `Hold ${fmtPct(first)} stocks every year.`;
+  return `Hold ${fmtPct(first)} stocks in year 1 and move steadily ${last > first ? 'up' : 'down'} to ${fmtPct(last)} in year ${glide.length}.`;
+}
 
-/** The plan year (1-based) in which the plan reaches `age`. */
-const yearAt = (start: number, age: number) => age - start + 1;
-
-function describeGlide(years: number, age: number): string {
-  const v = VANGUARD;
-  const endAge = age + years - 1;
-  const parts: string[] = [`Hold ${fmtPct(vanguardEquityAtAge(age))} stocks at age ${age} (year 1)`];
-  if (age < v.declineAge && endAge > v.declineAge) parts.push(`until age ${v.declineAge}`);
-  if (age < v.retirementAge && endAge >= v.retirementAge) parts.push(`then reduce them steadily to ${fmtPct(v.equityAtRetirement)} at ${v.retirementAge} (year ${yearAt(age, v.retirementAge)})`);
-  if (age < v.finalAge && endAge >= v.finalAge) parts.push(`${fmtPct(v.equityFinal)} at ${v.finalAge} (year ${yearAt(age, v.finalAge)})`);
-  if (endAge > Math.max(age, v.finalAge)) parts.push(`then hold ${fmtPct(v.equityFinal)}`);
-  else if (age < v.finalAge) parts.push(`ending at ${fmtPct(vanguardEquityAtAge(endAge))} at age ${endAge}`);
-  return `${parts.join(', ')}. This is the Vanguard Target Retirement fund for someone your age (its target date is the year you turn ${v.retirementAge}).`;
+function describeRisk(risk: number): string {
+  if (risk === 0) return 'Optimizing for median income';
+  if (risk === 100) return 'Optimizing for bad-market income (5th percentile)';
+  return `${100 - risk}% median income, ${risk}% bad-market income (5th percentile)`;
 }
 
 function safeSleeve(s: Strategy): string {
-  return `${fmtPct(s.bondShare)} 10-year Treasuries, ${fmtPct(1 - s.bondShare)} T-bills (standing in for the funds' short-term TIPS)`;
+  if (s.glide.every((e) => e >= 1 - 1e-9)) return '';
+  const mix =
+    s.bondShare >= 1 - 1e-9 ? '10-year Treasuries' : s.bondShare <= 1e-9 ? 'T-bills' : `${fmtPct(s.bondShare)} 10-year Treasuries and ${fmtPct(1 - s.bondShare)} T-bills`;
+  return `Keep the rest in ${mix}. `;
 }
 
 function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: number } | null }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), age: String(settings.age), feePct: String(settings.feePct) });
+  const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), feePct: String(settings.feePct) });
+  const [riskDraft, setRiskDraft] = useState(settings.risk);
   const inputs = useMemo(() => toInputs(settings), [settings]);
 
   useEffect(() => {
@@ -67,16 +69,28 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
   }, [settings]);
 
   const [cohortYear, setCohortYear] = useState<number | ''>('');
-  const result = useMemo(() => evaluatePlan(vanguardStrategy(inputs), inputs), [inputs]);
-  const benchmarks = useMemo(() => benchmarkStrategies(inputs), [inputs]);
+  const strategy = useMemo(() => optimizeForRisk(inputs, settings.risk / 100), [inputs, settings.risk]);
+  const result = useMemo(() => evaluatePlan(strategy, inputs), [strategy, inputs]);
+  const benchmarks = useMemo(() => {
+    const vanguard = vanguardStrategy(inputs);
+    return [
+      { id: 'vanguard', label: 'Vanguard Target Retirement glide path (50% → 30% stocks)', result: evaluatePlan(vanguard, inputs) },
+      ...benchmarkStrategies(inputs),
+    ];
+  }, [inputs]);
+  const commitRisk = (v: number) => {
+    const r = clampRisk(v);
+    setRiskDraft(r);
+    if (r !== settings.risk) setSettings((s) => ({ ...s, risk: r }));
+  };
 
-  const commitNumber = (key: 'initial' | 'years' | 'age' | 'feePct', raw: string) => {
+  const commitNumber = (key: 'initial' | 'years' | 'feePct', raw: string) => {
     const v = Number(raw.replace(/[$,\s%]/g, ''));
     if (!Number.isFinite(v) || v < 0 || (key === 'initial' && v <= 0)) {
       setDraft((d) => ({ ...d, [key]: String(settings[key]) }));
       return;
     }
-    const clean = key === 'years' ? Math.min(60, Math.max(2, Math.round(v))) : key === 'age' ? clampAge(v) : v;
+    const clean = key === 'years' ? Math.min(60, Math.max(2, Math.round(v))) : v;
     setDraft((d) => ({ ...d, [key]: String(clean) }));
     setSettings((s) => ({ ...s, [key]: clean }));
   };
@@ -95,8 +109,8 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
           <h2>Retirement drawdown plan</h2>
         </div>
         <p className="muted small" style={{ margin: '0 0 12px' }}>
-          Enter what you have, your age and how long the money must last. The plan invests the way the Vanguard Target Retirement fund for
-          your age does, withdraws a share of the balance each year, and shows the range of monthly income you'd have received in every historical
+          Enter what you have at retirement and how long the money must last, and choose what to optimize: typical (median) income or income in
+          bad markets (5th percentile). The plan picks the glide path and yearly withdrawal rule that do best on that goal, withdraws a share of the balance each year, and shows the range of monthly income you'd have received in every historical
           market since {FIRST_YEAR}, in today's dollars.
         </p>
         <div className="filters" role="group" aria-label="Plan inputs">
@@ -112,19 +126,6 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
             />
           </label>
           <label className="field">
-            <span>Your age now</span>
-            <input
-              type="number"
-              min={18}
-              max={100}
-              value={draft.age}
-              onChange={(e) => setDraft({ ...draft, age: e.target.value })}
-              onBlur={(e) => commitNumber('age', e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && commitNumber('age', e.currentTarget.value)}
-              style={{ width: 80 }}
-            />
-          </label>
-          <label className="field">
             <span>Years it must last</span>
             <input
               type="number"
@@ -136,6 +137,25 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               onKeyDown={(e) => e.key === 'Enter' && commitNumber('years', e.currentTarget.value)}
               style={{ width: 90 }}
             />
+          </label>
+          <label className="field risk-field">
+            <span>Risk: {describeRisk(riskDraft)}</span>
+            <span className="risk-slider">
+              <span className="muted small">Median</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={riskDraft}
+                aria-label="Weight on the 5th percentile versus the median"
+                onChange={(e) => setRiskDraft(Number(e.target.value))}
+                onPointerUp={(e) => commitRisk(Number(e.currentTarget.value))}
+                onKeyUp={(e) => commitRisk(Number(e.currentTarget.value))}
+                onBlur={(e) => commitRisk(Number(e.currentTarget.value))}
+              />
+              <span className="muted small">5th pct</span>
+            </span>
           </label>
           <label className="field">
             <span>Annual fees (%)</span>
@@ -177,10 +197,10 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
 
           <section className="card">
             <div className="card-head">
-              <h2>Investment glide path: Vanguard Target Retirement</h2>
+              <h2>Investment glide path</h2>
             </div>
             <p className="plan-summary">
-              {describeGlide(inputs.years, inputs.age)} Keep the rest in {safeSleeve(result.strategy)}, and rebalance once a year.
+              {describeGlide(result.glide)} {safeSleeve(result.strategy)}Rebalance once a year.
             </p>
             <GlideChart glide={result.glide} bondShare={result.strategy.bondShare} />
           </section>
@@ -191,7 +211,8 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
             </div>
             <p className="plan-summary">
               At the start of each year, withdraw the amount that would spend your current balance to zero over the years left, assuming a{' '}
-              {(result.strategy.planningRate * 100).toFixed(1)}% real return (this portfolio's historical average after fees). Strong
+              {(result.strategy.planningRate * 100).toFixed(2)}% real return. That rate is chosen together with the glide path for your risk
+              setting: a lower rate pays less early and more later, a higher one the reverse. Strong
               markets raise next year's income; weak ones lower it, so the money never runs out early.
             </p>
             <WithdrawalTable result={result} years={inputs.years} />
@@ -274,9 +295,10 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
                 {` ${FIRST_YEAR}`} after reaching {LAST_YEAR} ("wraps") so recent years count as often as early ones.
               </li>
               <li>
-                The glide path follows Vanguard's published Target Retirement path by age: 90% stocks until 40, falling steadily to 50% at 65
-                (the target date) and 30% at 72, then constant. Vanguard's funds hold US and international stocks and bonds plus short-term TIPS; here they are
-                approximated with the S&P 500, 10-year Treasuries and T-bills.
+                The plan is chosen by searching straight-line glide paths (stock share from 0% to 100% at the start and at the end, rising or
+                falling), the mix of 10-year Treasuries and T-bills, and the planning rate, keeping the combination with the highest blend of median
+                and 5th-percentile monthly income across every month of every historical retirement. The risk slider sets that blend. Because the
+                search uses the same history it is scored on, expect real-world results to be somewhat worse.
               </li>
               <li>
                 History is one path. Future returns, especially for bonds starting from different yields, may be better or worse than any period
@@ -327,7 +349,7 @@ function WithdrawalTable({ result, years }: { result: PlanResult; years: number 
 }
 
 function ComparisonTable({ current, benchmarks }: { current: PlanResult; benchmarks: { id: string; label: string; result: PlanResult }[] }) {
-  const rows = [{ id: 'vanguard', label: 'Vanguard target-date glide path (this plan)', result: current, mark: true }, ...benchmarks.map((b) => ({ ...b, mark: false }))];
+  const rows = [{ id: 'plan', label: 'This plan (optimized for your risk setting)', result: current, mark: true }, ...benchmarks.map((b) => ({ ...b, mark: false }))];
   return (
     <section className="card">
       <div className="card-head">
@@ -337,10 +359,10 @@ function ComparisonTable({ current, benchmarks }: { current: PlanResult; benchma
         <table className="table">
           <thead>
             <tr>
-              <th>Allocation (same withdrawal rule, each planning on its own average return)</th>
+              <th>Allocation (same withdrawal rule; the others plan on their own average return)</th>
               <th className="num">Year 1</th>
               <th className="num">Median</th>
-              <th className="num">10th pct</th>
+              <th className="num">5th pct</th>
               <th className="num">Worst month</th>
             </tr>
           </thead>
@@ -350,7 +372,7 @@ function ComparisonTable({ current, benchmarks }: { current: PlanResult; benchma
                 <td>{r.label}</td>
                 <td className="num">{fmtMoney(r.result.firstYearMonthly)}</td>
                 <td className="num">{fmtMoney(r.result.overall.p50)}</td>
-                <td className="num">{fmtMoney(r.result.overall.p10)}</td>
+                <td className="num">{fmtMoney(r.result.overall.p5)}</td>
                 <td className="num">{fmtMoney(r.result.overall.min)}</td>
               </tr>
             ))}

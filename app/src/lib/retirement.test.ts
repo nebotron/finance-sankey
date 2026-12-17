@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averageRealReturn, benchmarkStrategies, buildHistogram, evaluatePlan, vanguardGlide, vanguardStrategy, withdrawalFraction } from './retirement';
+import { averageRealReturn, benchmarkStrategies, buildHistogram, evaluatePlan, optimizeForRisk, vanguardGlide, vanguardStrategy, withdrawalFraction } from './retirement';
 
 describe('withdrawalFraction', () => {
   it('spends 1/n at zero rate and everything in the last year', () => {
@@ -30,7 +30,7 @@ describe('Vanguard glide path', () => {
 });
 
 describe('retirement plan', () => {
-  const inputs = { initial: 1_000_000, years: 30, age: 65, fee: 0.0008 };
+  const inputs = { initial: 1_000_000, years: 30, fee: 0.0008 };
 
   it('uses the glide path\'s own average real return as the planning rate', () => {
     const s = vanguardStrategy(inputs);
@@ -44,7 +44,7 @@ describe('retirement plan', () => {
   });
 
   it('spends the whole portfolio by the horizon, never more', () => {
-    const plan = { initial: 500_000, years: 20, age: 65, fee: 0 };
+    const plan = { initial: 500_000, years: 20, fee: 0 };
     const r = evaluatePlan({ glide: vanguardGlide(20), planningRate: 0.03, bondShare: 1 }, plan);
     expect(r.firstYearMonthly * 12).toBeCloseTo(500_000 * withdrawalFraction(0.03, 20));
     for (const c of r.cohorts) {
@@ -54,9 +54,38 @@ describe('retirement plan', () => {
   });
 
   it('a 0%-real, all-bills plan with no fees pays a near-constant amount', () => {
-    const plan = { initial: 1_200_000, years: 10, age: 65, fee: 0 };
+    const plan = { initial: 1_200_000, years: 10, fee: 0 };
     const r = evaluatePlan({ glide: Array(10).fill(0), planningRate: 0, bondShare: 0 }, plan);
     expect(r.firstYearMonthly).toBeCloseTo(10_000);
+  });
+});
+
+describe('optimizeForRisk', () => {
+  const inputs = { initial: 1_000_000, years: 30, fee: 0.0008 };
+  const p50 = optimizeForRisk(inputs, 0);
+  const p5 = optimizeForRisk(inputs, 1);
+  const r50 = evaluatePlan(p50, inputs);
+  const r5 = evaluatePlan(p5, inputs);
+
+  it('trades median income for bad-market income as risk rises', () => {
+    expect(r50.overall.p50).toBeGreaterThan(r5.overall.p50);
+    expect(r5.overall.p5).toBeGreaterThan(r50.overall.p5);
+  });
+
+  it('beats the Vanguard path on its own objective', () => {
+    const v = evaluatePlan(vanguardStrategy(inputs), inputs);
+    expect(r5.overall.p5).toBeGreaterThanOrEqual(v.overall.p5);
+    expect(r50.overall.p50).toBeGreaterThanOrEqual(v.overall.p50);
+  });
+
+  it('returns a valid straight-line glide path', () => {
+    for (const s of [p50, p5]) {
+      expect(s.glide).toHaveLength(30);
+      for (const e of s.glide) {
+        expect(e).toBeGreaterThanOrEqual(0);
+        expect(e).toBeLessThanOrEqual(1);
+      }
+    }
   });
 });
 
