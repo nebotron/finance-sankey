@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SankeyLink, SankeyNode } from 'd3-sankey';
 import type { FlowGroup, FlowLink, FlowNode } from '../lib/flows';
 import { HUB_ID } from '../lib/flows';
-import { fmtMoney, fmtMoneyExact, fmtPct } from '../lib/format';
+import { fmtMoney, fmtPct } from '../lib/format';
 
 type N = SankeyNode<FlowNode, FlowLink>;
 type L = SankeyLink<FlowNode, FlowLink>;
@@ -22,15 +22,6 @@ export interface SankeySelection {
   /** The node whose values the selection represents (a link's non-hub end). */
   nodeId: string;
   title: string;
-  group: FlowGroup;
-}
-
-interface Tip {
-  x: number;
-  y: number;
-  value: number;
-  title: string;
-  detail: string;
   group: FlowGroup;
 }
 
@@ -222,9 +213,6 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const [avail, setAvail] = useState(() => window.innerHeight - 220);
-  const [tip, setTip] = useState<Tip | null>(null);
-  const [hoverState, setHover] = useState<string | null>(null);
-  const hover = hoverState ?? selectedKey;
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -287,34 +275,8 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   if (!layout) return null;
   const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
 
-  const showTip = (e: React.PointerEvent | React.FocusEvent, t: Omit<Tip, 'x' | 'y'>) => {
-    const box = wrapRef.current!.getBoundingClientRect();
-    let x: number;
-    let y: number;
-    if ('clientX' in e) {
-      x = e.clientX - box.left;
-      y = e.clientY - box.top;
-    } else {
-      const r = (e.target as Element).getBoundingClientRect();
-      x = r.left + r.width / 2 - box.left;
-      y = r.top - box.top;
-    }
-    setTip({ ...t, x, y });
-  };
-  const hideTip = () => {
-    setTip(null);
-    setHover(null);
-  };
-
-  const nodeTip = (n: N): Omit<Tip, 'x' | 'y'> => ({
-    value: n.value ?? 0,
-    title: n.name,
-    detail: n.id === HUB_ID ? 'Total inflow' : `${pctOfIncome(n.value ?? 0)} of income`,
-    group: n.group,
-  });
-
   return (
-    <div className="sankey-wrap" ref={wrapRef} onPointerLeave={hideTip}>
+    <div className="sankey-wrap" ref={wrapRef}>
       <svg width={width} height={height} role="img" aria-label="Sankey diagram of income flowing into spending categories and savings">
         <g className="links">
           {layout.links.map((l: L) => {
@@ -325,18 +287,13 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const other = Math.abs(t.column) > Math.abs(s.column) ? t : s;
             const select = () =>
               onSelect?.({ key, nodeId: other.id, title: `${s.name} → ${t.name}`, group: l.group });
-            const dim = hover !== null && hover !== key && s.id !== hover && t.id !== hover;
+            const dim = selectedKey !== null && selectedKey !== key && s.id !== selectedKey && t.id !== selectedKey;
             return (
               <path
                 key={key}
                 d={ribbon(l)}
-                className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}${onSelect ? ' clickable' : ''}`}
+                className={`link g-${l.group}${dim ? ' dim' : ''}${selectedKey === key ? ' hot' : ''}${onSelect ? ' clickable' : ''}`}
                 onClick={select}
-                onPointerMove={(e) => {
-                  setHover(key);
-                  showTip(e, { value: l.value, title: `${s.name} → ${t.name}`, detail: `${pctOfIncome(l.value)} of income`, group: l.group });
-                }}
-                onPointerLeave={hideTip}
               />
             );
           })}
@@ -360,16 +317,6 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                 tabIndex={0}
                 role={clickable ? 'button' : undefined}
                 aria-label={`${n.name}: ${fmtMoney(n.value ?? 0)}`}
-                onPointerMove={(e) => {
-                  setHover(n.id);
-                  showTip(e, nodeTip(n));
-                }}
-                onFocus={(e) => {
-                  setHover(n.id);
-                  showTip(e, nodeTip(n));
-                }}
-                onPointerLeave={hideTip}
-                onBlur={hideTip}
                 onClick={select}
                 onKeyDown={(e) => {
                   if (clickable && (e.key === 'Enter' || e.key === ' ')) {
@@ -400,7 +347,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                     </text>
                   ) : (
                     // When space is too tight even for one line, the smallest
-                    // nodes go unlabelled; their tooltip still names them.
+                    // nodes go unlabelled; their aria-label still names them.
                     Math.max(spacing.slot, y1 - y0) >= 12 && (
                       <text x={labelX} y={cy} dy="0.35em" textAnchor={isLeft ? 'end' : 'start'} className="label compact">
                         <tspan className="name">{n.name}</tspan>
@@ -416,20 +363,6 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
           })}
         </g>
       </svg>
-      {tip && (
-        <div
-          className="tooltip"
-          style={{ left: Math.min(tip.x + 14, width - 230), top: Math.max(0, tip.y - 12) }}
-          role="status"
-        >
-          <div className="tip-value">
-            <span className={`tip-key g-${tip.group}`} aria-hidden />
-            {fmtMoneyExact(tip.value)}
-          </div>
-          <div className="tip-title">{tip.title}</div>
-          <div className="tip-detail">{tip.detail}</div>
-        </div>
-      )}
     </div>
   );
 }
