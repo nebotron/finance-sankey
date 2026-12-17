@@ -3,10 +3,9 @@ import { MARKET_HISTORY, type MarketYear } from './marketHistory';
 /**
  * Retirement drawdown model.
  *
- * Portfolio: follows the glide path of the Vanguard Target Retirement fund for someone of the
- * retiree's age, which is 65 at the fund's target date. The fund holds 90% stocks until age 40,
- * reduces them steadily to 50% at 65 and to 30% at 72, and then holds 30% (the Target
- * Retirement Income allocation) for the rest of retirement. Stocks are modeled with the S&P 500; the
+ * Portfolio: follows the glide path of a Vanguard Target Retirement fund from its target date,
+ * i.e. the plan starts at retirement: 50% stocks in year 1, reduced steadily to 30% seven years
+ * later, then held at 30% (the Target Retirement Income allocation) for the rest of the plan. Stocks are modeled with the S&P 500; the
  * fixed-income sleeve with 10-year Treasuries plus a T-bill share standing in for the funds'
  * short-term TIPS. Rebalanced once a year. Everything is computed in real (today's) dollars.
  *
@@ -15,6 +14,12 @@ import { MARKET_HISTORY, type MarketYear } from './marketHistory';
  * the portfolio earned `planningRate` (real). Good years raise the next payment, bad years
  * cut it, and the money lasts exactly the chosen number of years by construction. The
  * planning rate is the portfolio's own historical average (geometric) real return after fees.
+ *
+ * Risk setting: `optimizeForRisk` searches linear glide paths (stock share at the start and at
+ * the end, either can be higher), the fixed-income mix and the planning rate, and picks the
+ * combination that maximizes (1 − risk)·median + risk·5th percentile of every monthly
+ * withdrawal across every historical start year. risk = 0 optimizes typical income; risk = 1
+ * optimizes income in bad markets.
  */
 
 export interface Strategy {
@@ -26,8 +31,6 @@ export interface Strategy {
 export interface PlanInputs {
   initial: number;
   years: number;
-  /** Age at the start of the plan; sets where on the Vanguard glide path it starts. */
-  age: number;
   fee: number; // annual expense ratio, e.g. 0.0008
 }
 
@@ -73,7 +76,7 @@ export function vanguardEquityAtAge(age: number): number {
   return v.equityFinal;
 }
 
-/** Equity share for each plan year, starting at `age`. */
+/** Equity share for each plan year, starting at `age` (default: the fund's target date). */
 export function vanguardGlide(years: number, age: number = VANGUARD.retirementAge): number[] {
   return Array.from({ length: years }, (_, t) => vanguardEquityAtAge(age + t));
 }
@@ -157,7 +160,61 @@ export function withPlanningRate(alloc: Omit<Strategy, 'planningRate'>, inputs: 
 
 /** The Vanguard Target Retirement glide path for this many years, with its planning rate. */
 export function vanguardStrategy(inputs: PlanInputs, data: RealSeries = realSeries()): Strategy {
-  return withPlanningRate({ glide: vanguardGlide(inputs.years, inputs.age), bondShare: VANGUARD.bondShare }, inputs, data);
+  return withPlanningRate({ glide: vanguardGlide(inputs.years), bondShare: VANGUARD.bondShare }, inputs, data);
+}
+
+export function linearGlide(start: number, end: number, years: number): number[] {
+  return Array.from({ length: years }, (_, t) => (years > 1 ? start + ((end - start) * t) / (years - 1) : start));
+}
+
+/** Blend of the median and 5th percentile of all monthly withdrawals that `optimizeForRisk` maximizes. */
+export function riskScore(sortedMonthly: ArrayLike<number>, risk: number): number {
+  return (1 - risk) * quantile(sortedMonthly, 0.5) + risk * quantile(sortedMonthly, 0.05);
+}
+
+const BOND_SHARES = [0, 0.5, 1];
+
+/**
+ * The linear glide path, fixed-income mix and planning rate that maximize
+ * (1 − risk)·p50 + risk·p5 of monthly withdrawals across every historical start year.
+ * Coarse grid (stocks in 20% steps, rates in 0.5% steps), then a finer search around the best
+ * (10% and 0.125% steps).
+ */
+export function optimizeForRisk(inputs: PlanInputs, risk: number, data: RealSeries = realSeries()): Strategy {
+  const r = Math.min(1, Math.max(0, risk));
+  const { years } = inputs;
+  const all = new Float64Array(data.stocks.length * years);
+  let best: { start: number; end: number; bondShare: number; rate: number } | null = null;
+  let bestScore = -Infinity;
+  const seen = new Set<string>();
+  const tryGlide = (start: number, end: number, bondShare: number, rates: number[]) => {
+    const key = `${start}|${end}|${bondShare}`;
+    const alloc = { glide: linearGlide(start, end, years), bondShare };
+    const returns = portfolioReturns(alloc, years, inputs.fee, data);
+    for (const rate of rates) {
+      const k = `${key}|${rate}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      simulate(returns, years, rate).forEach((row, i) => all.set(row, i * years));
+      all.sort();
+      const v = riskScore(all, r);
+      if (v > bestScore + 1e-12) {
+        bestScore = v;
+        best = { start, end, bondShare, rate };
+      }
+    }
+  };
+  const round = (v: number, step: number) => Math.round(v / step) * step;
+  const coarseRates = Array.from({ length: 16 }, (_, i) => round(-0.01 + i * 0.005, 0.00125));
+  for (let a = 0; a <= 5; a++) for (let b = 0; b <= 5; b++) for (const bs of BOND_SHARES) tryGlide(a / 5, b / 5, bs, coarseRates);
+
+  const c = best!;
+  const fineRates = Array.from({ length: 9 }, (_, i) => round(c.rate - 0.005 + i * 0.00125, 0.00125)).filter((v) => v >= -0.02 && v <= 0.08);
+  const near = (v: number) => [v - 0.1, v, v + 0.1].map((x) => round(x, 0.1)).filter((x) => x >= -1e-9 && x <= 1 + 1e-9);
+  for (const a of near(c.start)) for (const b of near(c.end)) for (const bs of BOND_SHARES) tryGlide(a, b, bs, fineRates);
+
+  const f = best!;
+  return { glide: linearGlide(f.start, f.end, years), bondShare: f.bondShare, planningRate: f.rate };
 }
 
 export function quantile(sorted: ArrayLike<number>, q: number): number {

@@ -703,3 +703,7 @@ details.card[open] summary { margin-bottom: 8px; }
 .field > span.checkbox-row { font-weight: 400; color: var(--text-primary);
   display: flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }
 .tag.matched-tag { margin-left: 8px; display: inline-block; vertical-align: middle; }
+
+.risk-field { min-width: 280px; }
+.risk-slider { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.risk-slider input[type='range'] { flex: 1; min-width: 140px; }
