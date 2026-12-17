@@ -289,7 +289,7 @@ export function evaluatePlan(s: Strategy, inputs: PlanInputs, data: RealSeries =
     cohorts,
     byYear,
     overall,
-    histogram: buildHistogram(all, overall.p95 > 0 ? quantile(all, 0.99) : overall.max),
+    histogram: buildHistogram(all, overall.p90),
     fixedSafeMonthly: toMonthly(maxFixedWithdrawal(returns, years)),
   };
 }
@@ -297,13 +297,16 @@ export function evaluatePlan(s: Strategy, inputs: PlanInputs, data: RealSeries =
 /** Monthly withdrawal histogram bucket width, in dollars. */
 export const HISTOGRAM_BIN_WIDTH = 1000;
 
-/** $1k-wide bins from the minimum's bucket up to `top`; values above fall in the last bin. */
+/** $1k-wide bins from the minimum's bucket up to `top`; values above `top` are left out. */
 export function buildHistogram(sorted: number[], top: number, width = HISTOGRAM_BIN_WIDTH): { from: number; to: number; count: number }[] {
   if (!sorted.length) return [];
   const start = Math.floor(sorted[0] / width) * width;
   const count = Math.max(1, Math.ceil((top - start) / width));
   const bins = Array.from({ length: count }, (_, i) => ({ from: start + i * width, to: start + (i + 1) * width, count: 0 }));
-  for (const v of sorted) bins[Math.min(count - 1, Math.max(0, Math.floor((v - start) / width)))].count++;
+  for (const v of sorted) {
+    if (v > top) break; // sorted ascending: the rest are above the cutoff too
+    bins[Math.min(count - 1, Math.max(0, Math.floor((v - start) / width)))].count++;
+  }
   return bins;
 }
 

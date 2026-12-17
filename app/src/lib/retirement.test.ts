@@ -99,6 +99,6 @@ describe('buildHistogram', () => {
       [5000, 6000],
       [6000, 7000],
     ]);
-    expect(bins.map((b) => b.count)).toEqual([2, 1, 0, 1, 1]);
+    expect(bins.map((b) => b.count)).toEqual([2, 1, 0, 1, 0]); // 9000 is above the cutoff and left out
   });
 });

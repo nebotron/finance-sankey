@@ -45,12 +45,6 @@ function describeGlide(glide: number[]): string {
   return `Hold ${fmtPct(first)} stocks in year 1 and move steadily ${last > first ? 'up' : 'down'} to ${fmtPct(last)} in year ${glide.length}.`;
 }
 
-function describeRisk(risk: number): string {
-  if (risk === 0) return 'Optimizing for median income';
-  if (risk === 100) return 'Optimizing for bad-market income (5th percentile)';
-  return `${100 - risk}% median income, ${risk}% bad-market income (5th percentile)`;
-}
-
 function safeSleeve(s: Strategy): string {
   if (s.glide.every((e) => e >= 1 - 1e-9)) return '';
   const mix =
@@ -61,7 +55,7 @@ function safeSleeve(s: Strategy): string {
 function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: number } | null }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [draft, setDraft] = useState({ initial: String(settings.initial), years: String(settings.years), feePct: String(settings.feePct) });
-  const [riskDraft, setRiskDraft] = useState(settings.risk);
+  const [riskDraft, setRiskDraft] = useState(String(settings.risk));
   const inputs = useMemo(() => toInputs(settings), [settings]);
 
   useEffect(() => {
@@ -78,9 +72,10 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
       ...benchmarkStrategies(inputs),
     ];
   }, [inputs]);
-  const commitRisk = (v: number) => {
-    const r = clampRisk(v);
-    setRiskDraft(r);
+  const commitRisk = (raw: string) => {
+    const v = Number(raw.trim());
+    const r = raw.trim() !== '' && Number.isFinite(v) ? clampRisk(v) : settings.risk;
+    setRiskDraft(String(r));
     if (r !== settings.risk) setSettings((s) => ({ ...s, risk: r }));
   };
 
@@ -138,24 +133,20 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               style={{ width: 90 }}
             />
           </label>
-          <label className="field risk-field">
-            <span>Risk: {describeRisk(riskDraft)}</span>
-            <span className="risk-slider">
-              <span className="muted small">Median</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={riskDraft}
-                aria-label="Weight on the 5th percentile versus the median"
-                onChange={(e) => setRiskDraft(Number(e.target.value))}
-                onPointerUp={(e) => commitRisk(Number(e.currentTarget.value))}
-                onKeyUp={(e) => commitRisk(Number(e.currentTarget.value))}
-                onBlur={(e) => commitRisk(Number(e.currentTarget.value))}
-              />
-              <span className="muted small">5th pct</span>
-            </span>
+          <label className="field">
+            <span>Risk (0 = median, 100 = 5th pct)</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={5}
+              value={riskDraft}
+              aria-label="Risk: weight on 5th-percentile income versus median income, 0 to 100"
+              onChange={(e) => setRiskDraft(e.target.value)}
+              onBlur={(e) => commitRisk(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && commitRisk(e.currentTarget.value)}
+              style={{ width: 90 }}
+            />
           </label>
           <label className="field">
             <span>Annual fees (%)</span>
@@ -187,7 +178,8 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               ]}
             />
             <p className="hint">
-              Every month of every simulated retirement, in today's dollars. Withdrawals are set once a year, so each year contributes 12 equal
+              Every month of every simulated retirement, in today's dollars, up to the 90th percentile ({fmtMoney(result.overall.p90)}); the
+              top 10% of months are left off the chart but still count in the percentages. Withdrawals are set once a year, so each year contributes 12 equal
               months.{' '}
               {expenses && expenses.monthly > 0
                 ? `Current expenses is the monthly average of your “Expenses” category over the last ${expenses.months === 1 ? 'month' : `${expenses.months} months`} of imported transactions.`
@@ -297,7 +289,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               <li>
                 The plan is chosen by searching straight-line glide paths (stock share from 0% to 100% at the start and at the end, rising or
                 falling), the mix of 10-year Treasuries and T-bills, and the planning rate, keeping the combination with the highest blend of median
-                and 5th-percentile monthly income across every month of every historical retirement. The risk slider sets that blend. Because the
+                and 5th-percentile monthly income across every month of every historical retirement. The risk number sets that blend: risk ÷ 100 is the weight on the 5th percentile. Because the
                 search uses the same history it is scored on, expect real-world results to be somewhat worse.
               </li>
               <li>
