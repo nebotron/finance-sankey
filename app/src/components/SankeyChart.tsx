@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { sankey, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from 'd3-sankey';
+import type { SankeyLink, SankeyNode } from 'd3-sankey';
 import type { FlowGroup, FlowLink, FlowNode } from '../lib/flows';
 import { HUB_ID } from '../lib/flows';
 import { fmtMoney, fmtMoneyExact, fmtPct } from '../lib/format';
@@ -24,11 +24,124 @@ interface Tip {
 }
 
 const LABEL_GUTTER = 170;
-const TOP = 30;
+const TOP = 24;
+const BOTTOM = 10;
+const NODE_WIDTH = 12;
+/** Vertical room a two-line label needs; every node gets at least this much. */
+const LABEL_SLOT = 32;
+/** Gap between neighbouring node slots. */
+const GAP = 8;
+/** Minimum pixels left for the bars themselves once every label has its slot. */
+const MIN_BAR_SHARE = 120;
+
+/** Height a column needs at scale `ky` (value → px). */
+function columnHeight(values: number[], ky: number) {
+  return values.reduce((a, v) => a + Math.max(v * ky, LABEL_SLOT), 0) + GAP * Math.max(0, values.length - 1);
+}
+
+/** Largest scale at which every column fits in `h` pixels. */
+function solveScale(columns: number[][], total: number, h: number) {
+  let lo = 0;
+  let hi = total > 0 ? h / total : 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (columns.every((c) => columnHeight(c, mid) <= h)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Lays out the three-column (sources → hub → destinations) flow chart.
+ * Unlike d3-sankey's fixed padding, each node gets a slot at least one label
+ * tall with its bar centred in it, so labels are evenly spaced and never
+ * collide, and the scale is solved so the busiest column fills the height.
+ */
+function layoutFlows(nodes: FlowNode[], links: FlowLink[], width: number, height: number) {
+  // Every non-hub node has exactly one link, to or from the hub.
+  const value = new Map<string, number>();
+  for (const l of links) value.set(l.source === HUB_ID ? l.target : l.source, l.value);
+  const hubIn = links.filter((l) => l.target === HUB_ID).reduce((a, l) => a + l.value, 0);
+  const hubOut = links.filter((l) => l.source === HUB_ID).reduce((a, l) => a + l.value, 0);
+  const total = Math.max(hubIn, hubOut);
+
+  const left = nodes.filter((n) => n.group === 'income' || n.group === 'shortfall');
+  const right = nodes.filter((n) => n.id !== HUB_ID && !left.includes(n));
+  const innerH = height - TOP - BOTTOM;
+  const ky = solveScale(
+    [left, right].map((col) => col.map((n) => value.get(n.id) ?? 0)),
+    total,
+    innerH,
+  );
+
+  const out: N[] = [];
+  const place = (col: FlowNode[], x0: number) => {
+    const vals = col.map((n) => value.get(n.id) ?? 0);
+    let y = TOP + (innerH - columnHeight(vals, ky)) / 2;
+    col.forEach((n, i) => {
+      const h = vals[i] * ky;
+      const slot = Math.max(h, LABEL_SLOT);
+      const y0 = y + (slot - h) / 2;
+      out.push({ ...n, value: vals[i], x0, x1: x0 + NODE_WIDTH, y0, y1: y0 + h } as N);
+      y += slot + GAP;
+    });
+  };
+  place(left, LABEL_GUTTER);
+  place(right, width - LABEL_GUTTER - NODE_WIDTH);
+  const hubNode = nodes.find((n) => n.id === HUB_ID);
+  if (hubNode) {
+    const h = total * ky;
+    const y0 = TOP + (innerH - h) / 2;
+    const x0 = Math.round((width - NODE_WIDTH) / 2);
+    out.push({ ...hubNode, value: total, x0, x1: x0 + NODE_WIDTH, y0, y1: y0 + h } as N);
+  }
+
+  const byId = new Map(out.map((n) => [n.id, n]));
+  const hub = byId.get(HUB_ID);
+  const mid = (n: N) => ((n.y0 ?? 0) + (n.y1 ?? 0)) / 2;
+  const laid: L[] = links.map((l) => {
+    const s = byId.get(l.source)!;
+    const t = byId.get(l.target)!;
+    return { ...l, source: s, target: t, width: l.value * ky, y0: mid(s), y1: mid(t) } as L;
+  });
+  // Stack link ends inside the hub in the order of the nodes they connect to,
+  // so ribbons never cross.
+  if (hub) {
+    const stack = (ls: L[], end: 'y0' | 'y1', other: (l: L) => N) => {
+      ls.sort((a, b) => (other(a).y0 ?? 0) - (other(b).y0 ?? 0));
+      let y = hub.y0 ?? 0;
+      for (const l of ls) {
+        l[end] = y + (l.width ?? 0) / 2;
+        y += l.width ?? 0;
+      }
+    };
+    stack(laid.filter((l) => (l.target as N).id === HUB_ID), 'y1', (l) => l.source as N);
+    stack(laid.filter((l) => (l.source as N).id === HUB_ID), 'y0', (l) => l.target as N);
+  }
+  return { nodes: out, links: laid };
+}
+
+/**
+ * A filled ribbon whose vertical thickness stays equal to the link's width
+ * along the whole curve. (Stroking a centre line instead makes steep ribbons
+ * look pinched and overlap their neighbours.)
+ */
+function ribbon(l: L) {
+  const x0 = (l.source as N).x1 ?? 0;
+  const x1 = (l.target as N).x0 ?? 0;
+  const xm = (x0 + x1) / 2;
+  const half = Math.max(0.75, (l.width ?? 0) / 2);
+  const a0 = (l.y0 ?? 0) - half;
+  const b0 = (l.y0 ?? 0) + half;
+  const a1 = (l.y1 ?? 0) - half;
+  const b1 = (l.y1 ?? 0) + half;
+  return `M${x0},${a0}C${xm},${a0} ${xm},${a1} ${x1},${a1}L${x1},${b1}C${xm},${b1} ${xm},${b0} ${x0},${b0}Z`;
+}
 
 export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
+  const [viewportH, setViewportH] = useState(() => window.innerHeight);
   const [tip, setTip] = useState<Tip | null>(null);
   const [hover, setHover] = useState<string | null>(null);
 
@@ -37,29 +150,30 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => setWidth(Math.max(640, Math.floor(entry.contentRect.width))));
     ro.observe(el);
-    return () => ro.disconnect();
+    const onResize = () => setViewportH(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
-  const rightCount = nodes.filter((n) => n.group !== 'income' && n.group !== 'shortfall' && n.group !== 'hub').length;
-  const leftCount = nodes.length - rightCount - 1;
-  const height = Math.max(340, Math.max(rightCount, leftCount) * 46 + TOP + 10);
+  // Fit the chart to the screen: roughly the viewport height (leaving room for
+  // the page header) and no taller than a pleasant aspect ratio for the width,
+  // but always tall enough that every label gets its own slot.
+  const leftCount = nodes.filter((n) => n.group === 'income' || n.group === 'shortfall').length;
+  const rightCount = nodes.length - leftCount - (nodes.some((n) => n.id === HUB_ID) ? 1 : 0);
+  const busiest = Math.max(leftCount, rightCount);
+  const minHeight = busiest * LABEL_SLOT + Math.max(0, busiest - 1) * GAP + MIN_BAR_SHARE + TOP + BOTTOM;
+  const fitHeight = Math.min(viewportH - 220, width * 0.6);
+  const height = Math.round(Math.max(340, minHeight, fitHeight));
 
-  const layout = useMemo(() => {
-    if (!nodes.length) return null;
-    const gen = sankey<FlowNode, FlowLink>()
-      .nodeId((d) => d.id)
-      .nodeWidth(12)
-      .nodePadding(30)
-      .nodeSort(null)
-      .extent([
-        [LABEL_GUTTER, TOP],
-        [width - LABEL_GUTTER, height - 10],
-      ]);
-    return gen({ nodes: nodes.map((n) => ({ ...n })), links: links.map((l) => ({ ...l })) });
-  }, [nodes, links, width, height]);
+  const layout = useMemo(
+    () => (nodes.length ? layoutFlows(nodes, links, width, height) : null),
+    [nodes, links, width, height],
+  );
 
   if (!layout) return null;
-  const path = sankeyLinkHorizontal<FlowNode, FlowLink>();
   const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
 
   const showTip = (e: React.PointerEvent | React.FocusEvent, t: Omit<Tip, 'x' | 'y'>) => {
@@ -100,9 +214,8 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
             return (
               <path
                 key={key}
-                d={path(l) ?? undefined}
+                d={ribbon(l)}
                 className={`link g-${l.group}${dim ? ' dim' : ''}${hover === key ? ' hot' : ''}`}
-                strokeWidth={Math.max(1.5, l.width ?? 1)}
                 onPointerMove={(e) => {
                   setHover(key);
                   showTip(e, { value: l.value, title: `${s.name} → ${t.name}`, detail: `${pctOfIncome(l.value)} of income`, group: l.group });

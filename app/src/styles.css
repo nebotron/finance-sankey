@@ -330,16 +330,16 @@ button:disabled {
 }
 .sankey-wrap svg { display: block; }
 .link {
-  fill: none;
-  stroke-opacity: 0.38;
-  transition: stroke-opacity 120ms;
+  stroke: none;
+  fill-opacity: 0.38;
+  transition: fill-opacity 120ms;
 }
-.link.g-income { stroke: var(--flow-income); }
-.link.g-tax { stroke: var(--flow-tax); }
-.link.g-spend { stroke: var(--flow-spend); }
-.link.g-saved, .link.g-shortfall { stroke: var(--flow-saved); }
-.link.dim { stroke-opacity: 0.12; }
-.link.hot { stroke-opacity: 0.62; }
+.link.g-income { fill: var(--flow-income); }
+.link.g-tax { fill: var(--flow-tax); }
+.link.g-spend { fill: var(--flow-spend); }
+.link.g-saved, .link.g-shortfall { fill: var(--flow-saved); }
+.link.dim { fill-opacity: 0.12; }
+.link.hot { fill-opacity: 0.62; }
 
 .node .bar { stroke: var(--surface-1); stroke-width: 1; }
 .node.g-income .bar { fill: var(--flow-income); }
