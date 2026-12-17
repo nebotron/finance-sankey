@@ -356,6 +356,8 @@ button:disabled {
 .label tspan { paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
 .label .name { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
 .label .value { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.label.compact .name { font-size: 12px; }
+.label.compact .value { font-size: 11px; }
 
 .tooltip {
   position: absolute;
