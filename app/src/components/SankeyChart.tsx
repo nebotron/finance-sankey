@@ -107,6 +107,7 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
                   setHover(key);
                   showTip(e, { value: l.value, title: `${s.name} → ${t.name}`, detail: `${pctOfIncome(l.value)} of income`, group: l.group });
                 }}
+                onPointerLeave={hideTip}
               />
             );
           })}
@@ -137,6 +138,7 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
                   setHover(n.id);
                   showTip(e, nodeTip(n));
                 }}
+                onPointerLeave={hideTip}
                 onBlur={hideTip}
                 onClick={() => clickable && onNodeClick!(n.categoryId!)}
                 onKeyDown={(e) => {
