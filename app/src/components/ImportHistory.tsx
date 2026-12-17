@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { AppState } from '../types';
 import type { Updater } from '../App';
-import { undoImport } from '../lib/imports';
+import { describeRange, forgetImport, moveImport, undoImport } from '../lib/imports';
 import { fmtMoneyExact } from '../lib/format';
 import type { TxFilter } from './TransactionsView';
 
@@ -29,7 +29,26 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
 
   return (
     <section className="card">
-      <h2>Import history</h2>
+      <div className="history-head">
+        <h2>Import history</h2>
+        {state.transactions.length > 0 && (
+          <button
+            className="secondary danger"
+            onClick={() => {
+              const n = state.transactions.length;
+              if (
+                confirm(
+                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories, accounts and remembered CSV column mappings are kept. This cannot be undone.`,
+                )
+              ) {
+                update((s) => ({ ...s, transactions: [], imports: [] }));
+              }
+            }}
+          >
+            Clear all imported data
+          </button>
+        )}
+      </div>
       {state.imports.length > 0 && (
         <div className="table-scroll">
           <table className="table history-table">
@@ -38,7 +57,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                 <th>Imported</th>
                 <th>File</th>
                 <th>Account</th>
-                <th>Dates covered</th>
+                <th title="Earliest to latest transaction date in the file">Time range</th>
                 <th className="num" title="Valid transaction rows in the file">Rows</th>
                 <th className="num" title="New transactions added">Added</th>
                 <th className="num" title="Already imported earlier, so skipped">Duplicates</th>
@@ -51,6 +70,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
               {state.imports.map((r) => {
                 const left = remaining.get(r.id) ?? 0;
                 const accountGone = !accountIds.has(r.accountId);
+                const range = describeRange(r.dateFrom, r.dateTo);
                 return (
                   <tr key={r.id} className={r.removedAt ? 'removed-row' : ''}>
                     <td className="nowrap">
@@ -62,17 +82,40 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                       {r.source === 'sample' && <span className="tag"> sample</span>}
                     </td>
                     <td className="nowrap">
-                      {accountNames.get(r.accountId) ?? r.accountName}
-                      {accountGone && <span className="small muted"> (deleted)</span>}
+                      {!r.removedAt && left > 0 && state.accounts.length > 1 ? (
+                        <select
+                          className="account-select"
+                          aria-label={`Account for ${r.fileName}`}
+                          value={accountGone ? '' : r.accountId}
+                          onChange={(e) => {
+                            const to = state.accounts.find((a) => a.id === e.target.value);
+                            if (!to || to.id === r.accountId) return;
+                            const preview = moveImport(state, r.id, to.id);
+                            const dupNote = preview.duplicates
+                              ? ` ${preview.duplicates} of them are already in ${to.name} and will be dropped as duplicates.`
+                              : '';
+                            if (confirm(`Move the ${left} transactions from "${r.fileName}" to ${to.name}?${dupNote}`)) {
+                              update((s) => moveImport(s, r.id, to.id).state);
+                            }
+                          }}
+                        >
+                          {accountGone && <option value="">{r.accountName} (deleted)</option>}
+                          {state.accounts.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <>
+                          {accountNames.get(r.accountId) ?? r.accountName}
+                          {accountGone && <span className="small muted"> (deleted)</span>}
+                        </>
+                      )}
                     </td>
                     <td className="nowrap">
-                      {r.dateFrom ? (
-                        <>
-                          {r.dateFrom} →<div>{r.dateTo}</div>
-                        </>
-                      ) : (
-                        '—'
-                      )}
+                      {range.range}
+                      {range.span && <div className="small muted">{range.span}</div>}
                     </td>
                     <td className="num">{r.rows}</td>
                     <td className="num">
@@ -83,11 +126,22 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                     <td className="num">{r.skipped}</td>
                     <td className={`num nowrap ${r.net >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(r.net)}</td>
                     <td className="nowrap actions">
-                      {r.removedAt ? (
-                        <span className="small muted" title={fmtTime(r.removedAt)}>
-                          Undone {fmtDay(r.removedAt)}
-                        </span>
-                      ) : left > 0 ? (
+                      {r.removedAt || left === 0 ? (
+                        <>
+                          {r.removedAt && (
+                            <span className="small muted" title={fmtTime(r.removedAt)}>
+                              Removed {fmtDay(r.removedAt)}
+                            </span>
+                          )}
+                          <button
+                            className="link-btn danger undo-btn"
+                            title="Delete this entry from the import history"
+                            onClick={() => update((s) => forgetImport(s, r.id))}
+                          >
+                            Clear
+                          </button>
+                        </>
+                      ) : (
                         <>
                           <button className="link-btn" onClick={() => onShowTransactions({ importId: r.id })}>
                             View
@@ -95,15 +149,15 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                           <button
                             className="link-btn danger undo-btn"
                             onClick={() => {
-                              if (confirm(`Undo import of "${r.fileName}"? This deletes the ${left} transactions it added.`)) {
+                              if (confirm(`Remove the import of "${r.fileName}"? This deletes the ${left} transactions it added.`)) {
                                 update((s) => undoImport(s, r.id));
                               }
                             }}
                           >
-                            Undo
+                            Remove
                           </button>
                         </>
-                      ) : null}
+                      )}
                     </td>
                   </tr>
                 );
@@ -114,7 +168,17 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
       )}
       {untracked > 0 && (
         <p className="small muted">
-          {untracked} transaction{untracked === 1 ? ' was' : 's were'} imported before import history was added, so {untracked === 1 ? "it isn't" : "they aren't"} listed here.
+          {untracked} transaction{untracked === 1 ? ' was' : 's were'} imported before import history was added, so {untracked === 1 ? "it isn't" : "they aren't"} listed above.{' '}
+          <button
+            className="link-btn danger"
+            onClick={() => {
+              if (confirm(`Delete the ${untracked} transaction${untracked === 1 ? '' : 's'} imported before import history was added? Rules and categories are kept.`)) {
+                update((s) => ({ ...s, transactions: s.transactions.filter((t) => t.importId) }));
+              }
+            }}
+          >
+            Remove {untracked === 1 ? 'it' : 'them'}
+          </button>
         </p>
       )}
     </section>
