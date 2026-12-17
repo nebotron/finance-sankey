@@ -21,7 +21,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'rules', label: 'Rules' },
   { id: 'import', label: 'Import' },
   { id: 'retirement', label: 'Retirement' },
-  { id: 'settings', label: 'Data & categories' },
+  { id: 'settings', label: 'Accounts & categories' },
 ];
 
 const EMPTY_FILTER: TxFilter = { search: '', categoryId: '', accountId: '' };

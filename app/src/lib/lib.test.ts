@@ -522,3 +522,35 @@ describe('findMatchedTransfers', () => {
     expect([...m].sort()).toEqual(['n', 'near']);
   });
 });
+
+import { accountNameError, renameAccount } from './accounts';
+
+describe('renameAccount', () => {
+  const base = (): AppState => ({
+    ...emptyState(),
+    accounts: [
+      { id: 'a1', name: 'Visa', type: 'credit' },
+      { id: 'a2', name: 'Checking', type: 'bank' },
+    ],
+    transactions: [{ id: 't1', accountId: 'a1', date: '2025-01-02', description: 'x', amount: -5 }],
+  });
+
+  it('renames and trims, keeping transactions linked by id', () => {
+    const s = renameAccount(base(), 'a1', '  Chase Sapphire ');
+    expect(s.accounts[0]).toEqual({ id: 'a1', name: 'Chase Sapphire', type: 'credit' });
+    expect(s.transactions[0].accountId).toBe('a1');
+  });
+
+  it('rejects empty and duplicate names (case-insensitive)', () => {
+    const s = base();
+    expect(accountNameError(s, '   ')).toMatch(/empty/);
+    expect(accountNameError(s, 'checking', 'a1')).toMatch(/already/);
+    expect(renameAccount(s, 'a1', 'CHECKING')).toBe(s);
+    expect(renameAccount(s, 'a1', '')).toBe(s);
+  });
+
+  it('allows changing only the case of its own name', () => {
+    expect(accountNameError(base(), 'VISA', 'a1')).toBeNull();
+    expect(renameAccount(base(), 'a1', 'VISA').accounts[0].name).toBe('VISA');
+  });
+});

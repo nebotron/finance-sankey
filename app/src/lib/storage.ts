@@ -37,7 +37,7 @@ export function normalizeState(raw: unknown): AppState {
 /**
  * Data saved before categories could be nested gets an "Expenses" parent holding
  * every expense category except taxes, so the diagram shows income → taxes /
- * expenses / saved. Users can rearrange or remove it under Data & categories.
+ * expenses / saved. Users can rearrange or remove it under Accounts & categories.
  */
 function addExpensesGroup(categories: Category[]): Category[] {
   if (categories.some((c) => c.parentId)) return categories;

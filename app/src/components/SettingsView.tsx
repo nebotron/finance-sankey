@@ -1,10 +1,60 @@
 import { useMemo, useState } from 'react';
-import type { AccountType, AppState, CategoryKind } from '../types';
+import type { Account, AccountType, AppState, CategoryKind } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { BUILTIN_CATEGORY_IDS, emptyState, uid } from '../lib/defaults';
 import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
 import { BackupPanel } from './BackupPanel';
+
+import { accountNameError, renameAccount } from '../lib/accounts';
+
+/** Edits a draft locally and saves the rename on Enter or when focus leaves; Escape cancels. */
+function AccountNameInput({ account, state, update }: { account: Account; state: AppState; update: Updater }) {
+  const [draft, setDraft] = useState(account.name);
+  const [editing, setEditing] = useState(false);
+  const value = editing ? draft : account.name;
+  const error = editing ? accountNameError(state, draft, account.id) : null;
+  const errorId = `acct-name-err-${account.id}`;
+
+  const commit = () => {
+    setEditing(false);
+    if (!error && draft.trim() !== account.name) update((s) => renameAccount(s, account.id, draft));
+  };
+
+  return (
+    <div className="name-edit">
+      <input
+        value={value}
+        aria-label={`Rename account ${account.name}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        title="Click to rename"
+        onFocus={() => {
+          setDraft(account.name);
+          setEditing(true);
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setEditing(true);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !error) e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            setDraft(account.name);
+            setEditing(false);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      {error && (
+        <div id={errorId} className="small danger" role="alert">
+          {error} Leaving the field keeps the old name.
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface Props {
   state: AppState;
@@ -64,17 +114,17 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
     <div className="settings">
       <section className="card">
         <h2>Accounts</h2>
-        {state.accounts.length === 0 && <p className="muted">No accounts yet. They're created when you import a CSV.</p>}
+        {state.accounts.length === 0 ? (
+          <p className="muted">No accounts yet. They're created when you import a CSV.</p>
+        ) : (
+          <p className="muted">Click a name to rename the account. Its transactions, rules and import history stay linked to it.</p>
+        )}
         <table className="table">
           <tbody>
             {state.accounts.map((a) => (
               <tr key={a.id}>
                 <td>
-                  <input
-                    value={a.name}
-                    aria-label="Account name"
-                    onChange={(e) => update((s) => ({ ...s, accounts: s.accounts.map((x) => (x.id === a.id ? { ...x, name: e.target.value } : x)) }))}
-                  />
+                  <AccountNameInput account={a} state={state} update={update} />
                 </td>
                 <td>
                   <select
