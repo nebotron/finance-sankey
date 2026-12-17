@@ -152,7 +152,6 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
         ) : (
           <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
         )}
-        <p className="hint">Tap any part of the diagram to chart it month by month. Nest categories (e.g. everything but taxes under “Expenses”) in Data &amp; categories. Transfers and card payments are excluded, as are matched pairs (equal and opposite amounts up to 4 days apart).</p>
       </section>
 
       {selected && target && (
