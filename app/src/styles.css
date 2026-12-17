@@ -349,7 +349,6 @@ button:disabled {
 .node.g-hub .bar { fill: var(--flow-hub); }
 .node .hit { fill: transparent; }
 .node.clickable { cursor: pointer; }
-.node.clickable:hover .name { text-decoration: underline; }
 .node:focus { outline: none; }
 .label { pointer-events: none; }
 /* Halo keeps labels of nested (middle-column) nodes readable over the flows behind them. */
