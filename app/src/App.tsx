@@ -16,7 +16,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'transactions', label: 'Transactions' },
   { id: 'rules', label: 'Rules' },
   { id: 'import', label: 'Import' },
-  { id: 'settings', label: 'Data & categories' },
+  { id: 'settings', label: 'Accounts & categories' },
 ];
 
 function initialTab(): Tab {

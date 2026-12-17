@@ -5,6 +5,7 @@ import { applyMapping, guessMapping, headerSignature, parseCsvText, toTransactio
 import { applyImport } from '../lib/imports';
 import { uid } from '../lib/defaults';
 import { loadSampleData } from '../lib/samples';
+import { accountNameError } from '../lib/accounts';
 import { ImportHistory } from './ImportHistory';
 import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
@@ -176,7 +177,8 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
   const dupes = accountId === '__new' ? 0 : txs.filter((t) => existing.has(t.id)).length;
   const inflow = parsed.rows.filter((r) => r.amount > 0).reduce((a, r) => a + r.amount, 0);
   const outflow = parsed.rows.filter((r) => r.amount < 0).reduce((a, r) => a + r.amount, 0);
-  const valid = mapping.date !== -1 && mapping.description.length > 0 && (mapping.amount !== -1 || mapping.debit !== -1 || mapping.credit !== -1);
+  const newNameError = accountId === '__new' ? accountNameError(state, newName) : null;
+  const valid = !newNameError && mapping.date !== -1 && mapping.description.length > 0 && (mapping.amount !== -1 || mapping.debit !== -1 || mapping.credit !== -1);
 
   const set = (patch: Partial<ColumnMapping>) => setMapping((m) => ({ ...m, ...patch }));
 
@@ -187,7 +189,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
       let id = accountId;
       if (accountId === '__new') {
         id = uid('acct');
-        next = { ...next, accounts: [...next.accounts, { id, name: newName.trim() || baseName, type: newType }] };
+        next = { ...next, accounts: [...next.accounts, { id, name: newName.trim(), type: newType }] };
       }
       next = applyImport(next, { fileName: file.name, source: 'file', accountId: id, rows: parsed.rows, skipped: parsed.skipped }).state;
       return { ...next, mappings: { ...next.mappings, [sig]: mapping } };
@@ -221,8 +223,9 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             <>
               <label className="field">
                 <span>Account name</span>
-                <input value={newName} onChange={(e) => setNewName(e.target.value)} />
+                <input value={newName} aria-invalid={newNameError ? true : undefined} onChange={(e) => setNewName(e.target.value)} />
               </label>
+              {newNameError && <div className="small danger">{newNameError}</div>}
               <label className="field">
                 <span>Type</span>
                 <select value={newType} onChange={(e) => setNewType(e.target.value as AccountType)}>
