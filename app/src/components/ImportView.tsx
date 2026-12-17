@@ -9,6 +9,8 @@ import { accountNameError } from '../lib/accounts';
 import { ImportHistory } from './ImportHistory';
 import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
+import { pdfToLines } from '../lib/pdf';
+import { cardStatementsToRows, parseVenmoCardStatement, type CardStatement } from '../lib/venmoCard';
 
 interface Props {
   state: AppState;
@@ -20,6 +22,34 @@ interface Props {
 interface PendingFile {
   name: string;
   rows: string[][];
+  /** Account to suggest when the file's source is known (e.g. Venmo Credit Card PDFs). */
+  account?: { name: string; type: AccountType };
+  notes?: { kind: 'success' | 'error'; text: string }[];
+}
+
+const isPdf = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+
+/** Queues Venmo Credit Card statements dropped together as one file, with a check of their totals and coverage. */
+function statementsToPending(statements: CardStatement[], names: string[]): PendingFile {
+  const unique = [...new Map(statements.map((s) => [`${s.start}|${s.end}`, s])).values()].sort((a, b) => a.start.localeCompare(b.start));
+  const notes: NonNullable<PendingFile['notes']> = [];
+  const unbalanced = unique.filter((s) => s.balanced === false).map((s) => s.end);
+  const unchecked = unique.filter((s) => s.balanced === null).map((s) => s.end);
+  const gaps = unique.slice(1).flatMap((s, i) => (s.start > unique[i].end ? [`${unique[i].end} and ${s.start}`] : []));
+  const span = `${unique.length} statement${unique.length > 1 ? 's' : ''} from ${unique[0].start} to ${unique[unique.length - 1].end}`;
+  if (unbalanced.length) {
+    notes.push({ kind: 'error', text: `The transactions read don't add up to the balance on the statement${unbalanced.length > 1 ? 's' : ''} ending ${unbalanced.join(', ')}. Check them against the PDF before importing.` });
+  }
+  if (unchecked.length) notes.push({ kind: 'error', text: `Couldn't find the balances to check the statement${unchecked.length > 1 ? 's' : ''} ending ${unchecked.join(', ')}.` });
+  if (gaps.length) notes.push({ kind: 'error', text: `Missing statements between ${gaps.join('; ')}.` });
+  if (!unbalanced.length && !unchecked.length) notes.unshift({ kind: 'success', text: `Read ${span}; the transactions add up to the statement balance${unique.length > 1 ? 's' : ''}.` });
+  else notes.unshift({ kind: 'success', text: `Read ${span}.` });
+  return {
+    name: names.length === 1 ? names[0] : `Venmo Credit Card statements (${names.length} PDFs)`,
+    rows: cardStatementsToRows(unique),
+    account: { name: 'Venmo Credit Card', type: 'credit' },
+    notes,
+  };
 }
 
 const TYPE_LABEL: Record<AccountType, string> = {
@@ -40,22 +70,48 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const addFiles = async (files: FileList | File[]) => {
     setError(null);
     const out: PendingFile[] = [];
-    for (const f of Array.from(files)) {
-      if (!/\.(csv|txt|tsv)$/i.test(f.name) && f.type && !/csv|text/.test(f.type)) {
-        setError(`${f.name}: only CSV files are supported. Most banks offer a CSV export under "Download transactions".`);
-        continue;
+    const errors: string[] = [];
+    const statements: CardStatement[] = [];
+    const statementNames: string[] = [];
+    const list = Array.from(files);
+    if (list.some(isPdf)) setBusy(true);
+    try {
+      for (const f of list) {
+        if (isPdf(f)) {
+          try {
+            const s = parseVenmoCardStatement(await pdfToLines(await f.arrayBuffer()));
+            if (s) {
+              statements.push(s);
+              statementNames.push(f.name);
+            } else {
+              errors.push(`${f.name}: not a recognized statement. PDF import reads Venmo Credit Card statements; for other accounts, download a CSV.`);
+            }
+          } catch (e) {
+            errors.push(`${f.name}: couldn't read this PDF (${(e as Error).message}).`);
+          }
+          continue;
+        }
+        if (!/\.(csv|txt|tsv)$/i.test(f.name) && f.type && !/csv|text/.test(f.type)) {
+          errors.push(`${f.name}: only CSV files and Venmo Credit Card PDF statements are supported. Most banks offer a CSV export under "Download transactions".`);
+          continue;
+        }
+        const rows = parseCsvText(await f.text());
+        if (rows.length < 2) {
+          errors.push(`${f.name}: no rows found.`);
+          continue;
+        }
+        out.push({ name: f.name, rows });
       }
-      const rows = parseCsvText(await f.text());
-      if (rows.length < 2) {
-        setError(`${f.name}: no rows found.`);
-        continue;
-      }
-      out.push({ name: f.name, rows });
+      if (statements.length) out.push(statementsToPending(statements, statementNames));
+    } finally {
+      setBusy(false);
     }
+    setError(errors.length ? errors.join(' ') : null);
     setQueue((q) => [...q, ...out]);
   };
 
@@ -67,7 +123,8 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
         <h2>Import transactions</h2>
         <p className="muted">
           Download a CSV of transactions from each account (credit cards, checking/savings, brokerage) and drop it here. Files are read
-          locally by your browser and never leave this device. Re-importing an overlapping date range is safe — duplicates are skipped.
+          locally by your browser and never leave this device. Venmo Credit Card statements can be dropped in as PDFs (all months at
+          once is fine), since Venmo offers no CSV for the card. Re-importing an overlapping date range is safe — duplicates are skipped.
         </p>
         <label
           className={`dropzone${dragging ? ' dragging' : ''}`}
@@ -82,8 +139,13 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
             addFiles(e.dataTransfer.files);
           }}
         >
-          <input type="file" accept=".csv,.tsv,.txt,text/csv" multiple onChange={(e) => e.target.files && addFiles(e.target.files)} />
-          <strong>Choose CSV files</strong> or drag them here
+          <input
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv,.pdf,application/pdf"
+            multiple
+            onChange={(e) => e.target.files && addFiles(e.target.files)}
+          />
+          {busy ? <strong>Reading PDFs…</strong> : <><strong>Choose CSV or PDF files</strong> or drag them here</>}
         </label>
         <p className="small muted">
           Just exploring?{' '}
@@ -147,9 +209,15 @@ interface MapperProps {
 
 function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
   const baseName = file.name.replace(/\.[^.]+$/, '');
-  const [accountId, setAccountId] = useState<string>(state.accounts.length ? state.accounts[0].id : '__new');
-  const [newName, setNewName] = useState(baseName);
-  const [newType, setNewType] = useState<AccountType>(guessType(baseName));
+  const [accountId, setAccountId] = useState<string>(() => {
+    if (file.account) {
+      const wanted = file.account.name.toLowerCase();
+      return state.accounts.find((a) => a.name.toLowerCase() === wanted)?.id ?? '__new';
+    }
+    return state.accounts.length ? state.accounts[0].id : '__new';
+  });
+  const [newName, setNewName] = useState(file.account?.name ?? baseName);
+  const [newType, setNewType] = useState<AccountType>(file.account?.type ?? guessType(baseName));
   const accountType = accountId === '__new' ? newType : state.accounts.find((a) => a.id === accountId)?.type ?? 'credit';
 
   const [mapping, setMapping] = useState<ColumnMapping>(() => {
@@ -204,6 +272,12 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           {remaining > 0 && <span className="muted small"> · {remaining} more queued</span>}
         </h2>
       </div>
+
+      {file.notes?.map((n, i) => (
+        <div key={i} className={`banner ${n.kind}`}>
+          {n.text}
+        </div>
+      ))}
 
       <div className="mapper-grid">
         <fieldset>
