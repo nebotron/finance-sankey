@@ -81,7 +81,8 @@ function isTransaction(v: unknown): v is Transaction {
     isStr(v.description) &&
     isNum(v.amount) &&
     (v.importId === undefined || isStr(v.importId)) &&
-    (v.override === undefined || isStr(v.override))
+    (v.override === undefined || isStr(v.override)) &&
+    (v.note === undefined || isStr(v.note))
   );
 }
 function isCategory(v: unknown): v is Category {

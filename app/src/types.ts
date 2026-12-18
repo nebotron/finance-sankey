@@ -16,6 +16,8 @@ export interface Transaction {
   amount: number;
   /** Category set by hand for this one transaction; beats every rule. */
   override?: string;
+  /** Free-text note added by the user. */
+  note?: string;
   /** The import that added this transaction (absent for data imported before history existed). */
   importId?: string;
 }

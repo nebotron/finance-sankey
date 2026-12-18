@@ -12,12 +12,19 @@ export function normalizeState(raw: unknown): AppState {
   const state: AppState = {
     version: 2,
     accounts: Array.isArray(s.accounts) ? s.accounts : [],
-    // Drop malformed per-transaction category overrides.
+    // Drop malformed per-transaction category overrides and notes.
     transactions: Array.isArray(s.transactions)
       ? s.transactions.map((t) => {
-          if (!('override' in t) || (typeof t.override === 'string' && t.override)) return t;
-          const { override: _ignored, ...rest } = t;
-          return rest;
+          let out = t;
+          if ('override' in out && !(typeof out.override === 'string' && out.override)) {
+            const { override: _ignored, ...rest } = out;
+            out = rest;
+          }
+          if ('note' in out && !(typeof out.note === 'string' && out.note.trim())) {
+            const { note: _ignored, ...rest } = out;
+            out = rest;
+          }
+          return out;
         })
       : [],
     categories: Array.isArray(s.categories) && s.categories.length ? s.categories : base.categories,

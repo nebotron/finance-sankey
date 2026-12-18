@@ -141,6 +141,19 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
       }),
     }));
 
+  /** Set (or with an empty string, clear) the note on one transaction. */
+  const setNote = (tx: Transaction, note: string) =>
+    update((s) => ({
+      ...s,
+      transactions: s.transactions.map((t) => {
+        if (t.id !== tx.id) return t;
+        const trimmed = note.trim();
+        if (trimmed) return { ...t, note: trimmed };
+        const { note: _removed, ...rest } = t;
+        return rest;
+      }),
+    }));
+
   const createRule = () => {
     if (!needle || !ruleCategory) return;
     const ids = new Set(ruleMatches.map((t) => t.id));
@@ -309,6 +322,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
                         matched transfer
                       </span>
                     )}
+                    <NoteEditor note={t.note} onSave={(n) => setNote(t, n)} label={t.description} />
                   </td>
                   <td className="nowrap muted">{accounts.get(t.accountId)?.name ?? '—'}</td>
                   <td className={`num nowrap ${t.amount >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(t.amount)}</td>
@@ -353,5 +367,56 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         </button>
       )}
     </div>
+  );
+}
+
+/** A transaction's note: shown under the description, click to edit; "+ note" appears on row hover when empty. */
+function NoteEditor({ note, onSave, label }: { note?: string; onSave: (note: string) => void; label: string }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const cancelled = useRef(false);
+
+  if (editing) {
+    const commit = () => {
+      setEditing(false);
+      if (cancelled.current) return;
+      if (draft.trim() !== (note ?? '')) onSave(draft);
+    };
+    return (
+      <textarea
+        className="note-input"
+        value={draft}
+        rows={Math.min(5, Math.max(1, draft.split('\n').length))}
+        placeholder="Add a note…"
+        aria-label={`Note for ${label}`}
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            cancelled.current = true;
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    );
+  }
+  const start = () => {
+    cancelled.current = false;
+    setDraft(note ?? '');
+    setEditing(true);
+  };
+  return note ? (
+    <button className="note-text" onClick={start} title="Edit note (clear the text to remove it)">
+      {note}
+    </button>
+  ) : (
+    <button className="note-add" onClick={start} aria-label={`Add a note to ${label}`}>
+      + note
+    </button>
   );
 }

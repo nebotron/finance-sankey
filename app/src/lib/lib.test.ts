@@ -554,3 +554,21 @@ describe('renameAccount', () => {
     expect(renameAccount(base(), 'a1', 'VISA').accounts[0].name).toBe('VISA');
   });
 });
+
+describe('transaction notes', () => {
+  const tx = (extra: object) => ({ id: 't1', accountId: 'a1', date: '2026-01-02', description: 'X', amount: -5, ...extra });
+
+  it('keeps valid notes and drops empty or malformed ones on load', () => {
+    const s = normalizeState({ transactions: [tx({ note: 'gift for mom' }), { ...tx({ note: '  ' }), id: 't2' }, { ...tx({ note: 3 }), id: 't3' }] });
+    expect(s.transactions[0].note).toBe('gift for mom');
+    expect('note' in s.transactions[1]).toBe(false);
+    expect('note' in s.transactions[2]).toBe(false);
+  });
+
+  it('round-trips notes through a backup', () => {
+    const state = { ...emptyState(), accounts: [{ id: 'a1', name: 'Card', type: 'credit' as const }], transactions: [tx({ note: 'reimbursable' })] };
+    const b = parseBackup(JSON.stringify(createBackup(state)));
+    expect(b.transactions[0].note).toBe('reimbursable');
+    expect(parseBackup(JSON.stringify(createBackup({ ...state, transactions: [tx({ note: 7 }) as unknown as Transaction] }))).transactions).toHaveLength(0);
+  });
+});

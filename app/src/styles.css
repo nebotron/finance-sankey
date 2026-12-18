@@ -709,3 +709,45 @@ details.card[open] summary { margin-bottom: 8px; }
 .name-edit { display: flex; flex-direction: column; gap: 4px; }
 .name-edit input { cursor: text; }
 input[aria-invalid='true'] { border-color: var(--danger); }
+
+/* Transaction notes */
+.note-text {
+  display: block;
+  margin-top: 3px;
+  padding: 0;
+  min-height: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+}
+.note-text::before { content: '✎ '; opacity: 0.7; }
+.note-text:hover { color: var(--accent); }
+.note-add {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  min-height: 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0;
+}
+.tx-table tr:hover .note-add, .note-add:focus-visible { opacity: 1; }
+.note-add:hover { color: var(--accent); }
+@media (hover: none) { .note-add { opacity: 0.6; } }
+.note-input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
