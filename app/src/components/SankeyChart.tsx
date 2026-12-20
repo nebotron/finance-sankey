@@ -274,20 +274,6 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
 
   if (!layout) return null;
   const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
-  const outerLeft = Math.min(0, ...nodes.map((n) => n.column));
-  const outerRight = Math.max(0, ...nodes.map((n) => n.column));
-  /** Width of a node's beside-the-bar label as drawn. */
-  const labelWidth = (n: N) => {
-    const v = n.value ?? 0;
-    if (spacing.mode === 'one-line') return textWidth(n.name, 12, 600) + 6 + textWidth(fmtMoney(v), 11, 400);
-    return Math.max(textWidth(n.name, 13, 600), textWidth(`${fmtMoney(v)} · ${pctOfIncome(v)}`, 12, 400));
-  };
-  /** Horizontal room between a node and the next column toward the hub. */
-  const gapTowardHub = (n: N) => {
-    const inner = layout.nodes.find((m) => m.column === n.column - Math.sign(n.column));
-    if (!inner) return 0;
-    return n.column > 0 ? (n.x0 ?? 0) - (inner.x1 ?? 0) : (inner.x0 ?? 0) - (n.x1 ?? 0);
-  };
 
   return (
     <div className="sankey-wrap" ref={wrapRef}>
@@ -319,14 +305,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const y0 = n.y0 ?? 0;
             const y1 = n.y1 ?? 0;
             const isHub = n.id === HUB_ID;
-            // Outer columns label outward, into the empty gutter. Inner columns
-            // label toward the hub, over the node's own incoming ribbon, rather
-            // than across the fan of ribbons leaving for nested categories.
-            // If the label won't fit before the next column toward the hub, it
-            // stays on the outward side.
-            const isOuter = n.column === outerLeft || n.column === outerRight;
-            const towardHub = !isOuter && n.column !== 0 && labelWidth(n) + 16 <= gapTowardHub(n);
-            const isLeft = towardHub ? n.column > 0 : n.column < 0;
+            const isLeft = n.column < 0;
             const clickable = !!onSelect;
             const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
             const cy = (y0 + y1) / 2;
