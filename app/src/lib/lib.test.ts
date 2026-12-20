@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyMapping, guessMapping, parseAmount, parseCsvText, parseDate, toTransactions } from './csv';
 import { categorize } from './categorize';
-import { buildFlows, monthKeys, monthlySeries, seriesTargetFor } from './flows';
+import { buildFlows, monthBuckets, monthKeys, monthlySeries, seriesTargetFor } from './flows';
 import { findMatchedTransfers } from './transfers';
 import { DEFAULT_CATEGORIES, defaultRules } from './defaults';
 import type { AppState, Rule, Transaction } from '../types';
@@ -212,14 +212,47 @@ describe('monthlySeries', () => {
   it('charts a category, the hub and the signed net', () => {
     const shop = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('out:shopping')!);
     expect(shop).toEqual([
-      { month: '2025-01', value: 300 },
-      { month: '2025-02', value: 0 },
-      { month: '2025-03', value: 5960 },
+      { month: '2025-01', from: '2025-01-01', to: '2025-01-31', value: 300 },
+      { month: '2025-02', from: '2025-02-01', to: '2025-02-28', value: 0 },
+      { month: '2025-03', from: '2025-03-01', to: '2025-03-09', partial: true, value: 5960 },
     ]);
     const hub = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__hub')!);
     expect(hub.map((p) => p.value)).toEqual([5000, 0, 5960]);
     const saved = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('__saved')!);
     expect(saved.map((p) => p.value)).toEqual([4700, 0, -5960]);
+  });
+
+  it('splits a range that ends mid-month into equal months counted back from its end', () => {
+    // "Last 12 months" on 2026-12-20.
+    const b = monthBuckets([], { from: '2025-12-21', to: '2026-12-20' });
+    expect(b).toHaveLength(12);
+    expect(b.at(-1)).toEqual({ month: '2026-12', from: '2026-11-20', to: '2026-12-20' });
+    expect(b[0]).toEqual({ month: '2026-01', from: '2025-12-21', to: '2026-01-19' });
+    for (let i = 1; i < b.length; i++) {
+      const prevEnd = Date.parse(b[i - 1].to);
+      expect(Date.parse(b[i].from) - prevEnd).toBe(86_400_000);
+      const days = (Date.parse(b[i].to) - Date.parse(b[i].from)) / 86_400_000 + 1;
+      expect(days === 30 || days === 31).toBe(true);
+    }
+    // The same preset a few days later gives the same shape, just shifted.
+    const later = monthBuckets([], { from: '2025-12-25', to: '2026-12-24' });
+    expect(later.map((x) => x.month)).toEqual(b.map((x) => x.month));
+    expect(later.some((x) => x.partial)).toBe(false);
+  });
+
+  it('marks a short first bucket as partial and buckets transactions by date', () => {
+    const b = monthBuckets([], { from: '2026-01-01', to: '2026-12-20' });
+    expect(b[0]).toMatchObject({ from: '2026-01-01', partial: true });
+    const series = monthlySeries(txs, cats, DEFAULT_CATEGORIES, seriesTargetFor('out:shopping')!, { from: '2025-01-01', to: '2025-03-10' });
+    expect(series.map((p) => [p.from, p.to, p.value])).toEqual([
+      ['2025-01-01', '2025-01-08', 0],
+      ['2025-01-09', '2025-02-07', 300],
+      ['2025-02-08', '2025-03-10', 5960],
+    ]);
+  });
+
+  it('keeps calendar months for a range of whole months', () => {
+    expect(monthBuckets([], { from: '2025-01-01', to: '2025-12-31' }).map((x) => x.month)).toEqual(monthKeys(['2025-01-01', '2025-12-31']));
   });
 
   it('rolls a parent up the way the diagram does, leaving out children whose net is refunds', () => {
@@ -405,10 +438,10 @@ describe('sides inferred from the sign of each top-level category', () => {
   });
 
   it('uses the side for month-by-month values', () => {
-    expect(monthlySeries([tx('1', 1000), tx('2', -200)], cats({ 1: 'gig-pay', 2: 'gig-costs' }), categories, { kind: 'category', categoryId: 'side' })).toEqual([
+    expect(monthlySeries([tx('1', 1000), tx('2', -200)], cats({ 1: 'gig-pay', 2: 'gig-costs' }), categories, { kind: 'category', categoryId: 'side' })).toMatchObject([
       { month: '2025-01', value: 1000 },
     ]);
-    expect(monthlySeries([tx('3', -300)], cats({ 3: 'home' }), categories, { kind: 'category', categoryId: 'home' })).toEqual([{ month: '2025-01', value: 300 }]);
+    expect(monthlySeries([tx('3', -300)], cats({ 3: 'home' }), categories, { kind: 'category', categoryId: 'home' })).toMatchObject([{ month: '2025-01', value: 300 }]);
   });
 });
 
@@ -424,7 +457,7 @@ describe('monthlySeries with nested categories', () => {
       ['2', { categoryId: 'restaurants', source: 'rule' as const }],
       ['3', { categoryId: 'taxes', source: 'rule' as const }],
     ]);
-    expect(monthlySeries(txs, cats, DEFAULT_CATEGORIES, { kind: 'category', categoryId: 'expenses' })).toEqual([{ month: '2025-01', value: 140 }]);
+    expect(monthlySeries(txs, cats, DEFAULT_CATEGORIES, { kind: 'category', categoryId: 'expenses' })).toMatchObject([{ month: '2025-01', value: 140 }]);
   });
 });
 

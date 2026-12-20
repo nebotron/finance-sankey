@@ -39,8 +39,8 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
   const [selected, setSelected] = useState<SankeySelection | null>(null);
   const target = selected ? seriesTargetFor(selected.nodeId) : null;
   const series = useMemo(
-    () => (target ? monthlySeries(txs, categorized, state.categories, target) : []),
-    [txs, categorized, state.categories, selected?.nodeId],
+    () => (target ? monthlySeries(txs, categorized, state.categories, target, range) : []),
+    [txs, categorized, state.categories, selected?.nodeId, range.from, range.to],
   );
   const monthlyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -66,15 +66,8 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
   const uncatCount = uncategorized.reduce((a, t) => a + t.ownCount, 0);
 
   const drill = (categoryId: string) => onShowTransactions({ categoryId, from: range.from, to: range.to });
-  const drillMonth = (categoryId: string, month: string) => {
-    const [y, m] = month.split('-').map(Number);
-    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    let from = `${month}-01`;
-    let to = `${month}-${String(last).padStart(2, '0')}`;
-    if (range.from && range.from > from) from = range.from;
-    if (range.to && range.to < to) to = range.to;
-    onShowTransactions({ categoryId, from, to });
-  };
+  const drillMonth = (categoryId: string, point: { from: string; to: string }) =>
+    onShowTransactions({ categoryId, from: point.from, to: point.to });
 
   return (
     <div className="dashboard">
@@ -171,7 +164,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
             group={selected.group}
             points={series}
             onViewTransactions={target.kind === 'category' ? () => drill(target.categoryId) : undefined}
-            onViewMonth={target.kind === 'category' ? (month) => drillMonth(target.categoryId, month) : undefined}
+            onViewMonth={target.kind === 'category' ? (point) => drillMonth(target.categoryId, point) : undefined}
             onClose={() => setSelected(null)}
           />
         </div>

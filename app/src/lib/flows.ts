@@ -239,8 +239,73 @@ export function monthKeys(dates: string[]): string[] {
 }
 
 export interface MonthPoint {
+  /** YYYY-MM the bucket is labeled with (the month holding its midpoint). */
   month: string;
+  /** Inclusive ISO dates the bucket covers. */
+  from: string;
+  to: string;
+  /** Set when the bucket is cut short by the start of the range or data. */
+  partial?: boolean;
   value: number;
+}
+
+/** A normalized month: 365.25 / 12 days. Exact in binary (487/16), so bucket edges never drift. */
+export const MONTH_DAYS = 365.25 / 12;
+
+const DAY_MS = 86_400_000;
+const dayNum = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY_MS;
+const isoOf = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+const lastOfMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+type Bucket = Omit<MonthPoint, 'value'>;
+
+/**
+ * The month buckets for a chart. Without a range, calendar months spanning the data.
+ * With one, the range (open ends filled from the data) is split into calendar months
+ * when it starts on a 1st and ends on a month's last day; otherwise into equal
+ * normalized months counted back from its end, so every bar covers the same number
+ * of days whatever today's date is. Only the earliest bucket can come up short.
+ */
+export function monthBuckets(dates: string[], range?: { from: string; to: string }): Bucket[] {
+  if (!dates.length && !(range?.from && range?.to)) return [];
+  let min = dates[0] ?? range!.from;
+  let max = dates[0] ?? range!.to;
+  for (const d of dates) {
+    if (d < min) min = d;
+    if (d > max) max = d;
+  }
+  const from = range?.from || min;
+  const to = range?.to || max;
+  if (from > to) return [];
+  const [ty, tm, td] = to.split('-').map(Number);
+  if (!range || (from.endsWith('-01') && td === lastOfMonth(ty, tm))) {
+    return monthKeys([from, to]).map((month) => {
+      const [y, m] = month.split('-').map(Number);
+      const start = `${month}-01`;
+      const end = `${month}-${String(lastOfMonth(y, m)).padStart(2, '0')}`;
+      const b: Bucket = { month, from: start < from ? from : start, to: end > to ? to : end };
+      if (b.from !== start || b.to !== end) b.partial = true;
+      return b;
+    });
+  }
+  const s = dayNum(from);
+  const e = dayNum(to);
+  // A sliver under a couple of days (e.g. a 365-day year vs. 12 × 30.44) isn't worth its own bar.
+  const count = Math.max(1, Math.ceil((e - s + 1) / MONTH_DAYS - 0.07));
+  const out: Bucket[] = [];
+  for (let j = count - 1; j >= 0; j--) {
+    // Bucket j (0 = latest) holds the days d with floor((e - d) / MONTH_DAYS) === j.
+    const fullStart = e - Math.ceil((j + 1) * MONTH_DAYS) + 1;
+    const end = e - Math.ceil(j * MONTH_DAYS);
+    // The earliest bucket starts at the range start: later than usual when the range
+    // doesn't fill it, earlier when it absorbs a leftover sliver.
+    const start = j === count - 1 ? s : fullStart;
+    const b: Bucket = { month: isoOf(Math.floor((start + end) / 2)).slice(0, 7), from: isoOf(start), to: isoOf(end) };
+    // A day of rounding (a 365-day year is 12 × 30.44 days less a quarter) isn't short.
+    if (start - fullStart >= 2) b.partial = true;
+    out.push(b);
+  }
+  return out;
 }
 
 /**
@@ -253,10 +318,24 @@ export function monthlySeries(
   cats: Map<string, Categorized>,
   categories: Category[],
   target: SeriesTarget,
+  range?: { from: string; to: string },
 ): MonthPoint[] {
-  const months = monthKeys(txs.map((t) => t.date));
-  const byMonth = new Map<string, Transaction[]>(months.map((m) => [m, []]));
-  for (const tx of txs) byMonth.get(tx.date.slice(0, 7))?.push(tx);
+  const buckets = monthBuckets(
+    txs.map((t) => t.date),
+    range,
+  );
+  const lists: Transaction[][] = buckets.map(() => []);
+  for (const tx of txs) {
+    // Buckets are contiguous and sorted; find the one holding this date.
+    let lo = 0;
+    let hi = buckets.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (buckets[mid].from <= tx.date) lo = mid;
+      else hi = mid - 1;
+    }
+    if (buckets[lo] && tx.date >= buckets[lo].from && tx.date <= buckets[lo].to) lists[lo].push(tx);
+  }
   // A parent category's series includes what is nested under it, matching the
   // diagram: a child whose net over the whole range goes the "wrong" way is left
   // out of its parent there, so it (and everything under it) is left out here too.
@@ -279,8 +358,8 @@ export function monthlySeries(
       if (ok) ids.add(id);
     }
   }
-  return months.map((month) => {
-    const list = byMonth.get(month)!;
+  return buckets.map((bucket, i) => {
+    const list = lists[i];
     let value: number;
     if (target.kind === 'category') {
       value = 0;
@@ -292,7 +371,7 @@ export function monthlySeries(
       const f = buildFlows(list, cats, categories);
       value = target.kind === 'hub' ? Math.max(f.income, f.expenses) : target.kind === 'saved' ? f.net : -f.net;
     }
-    return { month, value: Math.round(value * 100) / 100 };
+    return { ...bucket, value: Math.round(value * 100) / 100 };
   });
 }
 

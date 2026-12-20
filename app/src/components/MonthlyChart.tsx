@@ -9,7 +9,7 @@ interface Props {
   points: MonthPoint[];
   onViewTransactions?: () => void;
   /** When set, tapping a month's bar opens that month's transactions. */
-  onViewMonth?: (month: string) => void;
+  onViewMonth?: (point: MonthPoint) => void;
   onClose: () => void;
 }
 
@@ -18,6 +18,21 @@ const monthLabel = (key: string) => {
   const [y, m] = key.split('-').map(Number);
   return { short: MONTHS[m - 1], long: `${MONTHS[m - 1]} ${y}`, year: y, m };
 };
+
+const fmtDay = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${MONTHS[m - 1]} ${d}, ${y}`;
+};
+
+/** "Mar 2026" for a whole calendar month, else the exact dates, e.g. "Nov 20 – Dec 20, 2026". */
+function periodLabel(p: MonthPoint) {
+  const [y1, m1, d1] = p.from.split('-').map(Number);
+  const [y2, m2, d2] = p.to.split('-').map(Number);
+  if (y1 === y2 && m1 === m2 && d1 === 1 && d2 === new Date(Date.UTC(y2, m2, 0)).getUTCDate()) return monthLabel(p.month).long;
+  const a = `${MONTHS[m1 - 1]} ${d1}`;
+  const b = `${MONTHS[m2 - 1]} ${d2}, ${y2}`;
+  return y1 === y2 ? `${a} – ${b}` : `${a}, ${y1} – ${b}`;
+}
 
 /** Rounds a max value up to a tidy axis step (1, 2, 2.5, 5 × 10^n). */
 function niceStep(range: number, ticks: number) {
@@ -54,7 +69,10 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
   const n = points.length;
   const values = points.map((p) => p.value);
   const total = values.reduce((a, v) => a + v, 0);
-  const avg = n ? total / n : 0;
+  // A bucket cut short by the range start would drag the average down; leave it out when there are full ones.
+  const full = points.filter((p) => !p.partial);
+  const avgOf = full.length ? full : points;
+  const avg = avgOf.length ? avgOf.reduce((a, p) => a + p.value, 0) / avgOf.length : 0;
   const hi = Math.max(0, ...values);
   const lo = Math.min(0, ...values);
   const step = niceStep(hi - lo, 4);
@@ -84,6 +102,9 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
     if (v >= 0) return `M${x0},${yz}V${yv + rr}Q${x0},${yv} ${x0 + rr},${yv}H${x1 - rr}Q${x1},${yv} ${x1},${yv + rr}V${yz}Z`;
     return `M${x0},${yz}V${yv - rr}Q${x0},${yv} ${x0 + rr},${yv}H${x1 - rr}Q${x1},${yv} ${x1},${yv - rr}V${yz}Z`;
   };
+
+  // Rolling months (not calendar ones) start on varying days.
+  const rolling = points.slice(1).some((p) => !p.from.endsWith('-01'));
 
   const sel = active !== null ? points[active] : null;
   const tipX = active !== null ? PAD.left + active * band + band / 2 : 0;
@@ -143,7 +164,7 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
             <g className={`m-bars g-${group}`}>
               {points.map((p, i) => (
                 <path
-                  key={p.month}
+                  key={p.from}
                   d={barPath(i, p.value)}
                   className={`${p.value < 0 ? 'neg' : ''}${active !== null && active !== i ? ' dim' : ''}`}
                 />
@@ -161,7 +182,7 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
                 const showYear = i === 0 || l.m === 1 || (labelEvery > 1 && l.m <= labelEvery);
                 const x = PAD.left + i * band + band / 2;
                 return (
-                  <text key={p.month} x={x} y={HEIGHT - PAD.bottom + 16} textAnchor="middle">
+                  <text key={p.from} x={x} y={HEIGHT - PAD.bottom + 16} textAnchor="middle">
                     <tspan>{l.short}</tspan>
                     {showYear && (
                       <tspan x={x} dy="1.2em" className="yr">
@@ -176,22 +197,22 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
             <g className="m-hits">
               {points.map((p, i) => (
                 <rect
-                  key={p.month}
+                  key={p.from}
                   x={PAD.left + i * band}
                   y={PAD.top}
                   width={band}
                   height={plotH}
                   tabIndex={0}
                   role={onViewMonth ? 'button' : undefined}
-                  aria-label={`${monthLabel(p.month).long}: ${fmtMoneyExact(p.value)}${onViewMonth ? ', view transactions' : ''}`}
+                  aria-label={`${periodLabel(p)}${p.partial ? ' (partial)' : ''}: ${fmtMoneyExact(p.value)}${onViewMonth ? ', view transactions' : ''}`}
                   style={onViewMonth ? { cursor: 'pointer' } : undefined}
-                  onClick={onViewMonth ? () => onViewMonth(p.month) : undefined}
+                  onClick={onViewMonth ? () => onViewMonth(p) : undefined}
                   onKeyDown={
                     onViewMonth
                       ? (e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            onViewMonth(p.month);
+                            onViewMonth(p);
                           }
                         }
                       : undefined
@@ -215,9 +236,11 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
               <span className={`tip-key g-${group}`} aria-hidden />
               {fmtMoneyExact(sel.value)}
             </div>
-            <div className="tip-title">{monthLabel(sel.month).long}</div>
+            <div className="tip-title">{periodLabel(sel)}</div>
             <div className="tip-detail">
-              {n > 1 && Math.abs(sel.value - avg) >= 1
+              {sel.partial
+                ? 'Partial month'
+                : n > 1 && Math.abs(sel.value - avg) >= 1
                 ? `${sel.value >= avg ? '+' : '−'}${fmtMoney(Math.abs(sel.value - avg))} vs. average`
                 : n > 1 ? 'Same as average' : ''}
             </div>
@@ -226,7 +249,8 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
       </div>
       {n > 0 && (
         <p className="hint">
-          {n > 1 ? 'Dashed line: monthly average. ' : ''}
+          {rolling ? `Each bar is an equal 30–31-day month counted back from ${fmtDay(points[n - 1].to)}. ` : ''}
+          {n > 1 ? `Dashed line: monthly average${full.length < n && full.length ? ' of full months' : ''}. ` : ''}
           {onViewMonth ? 'Tap a bar to see that month’s transactions.' : 'Tap a bar for its exact value.'}
         </p>
       )}
