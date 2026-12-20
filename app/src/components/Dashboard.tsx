@@ -132,7 +132,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
             <li><span className="swatch g-income" />Income</li>
             <li><span className="swatch g-tax" />Taxes</li>
             <li><span className="swatch g-spend" />Spending</li>
-            <li><span className="swatch g-saved" />{[flows.nodes.some((n) => n.id === '__saved') && 'Saved', flows.leftover < 0 && 'From savings'].filter(Boolean).join(' / ') || 'Saved'}</li>
+            <li><span className="swatch g-saved" />{[flows.nodes.some((n) => n.id === '__saved') && 'Saved', flows.nodes.some((n) => n.id === '__shortfall') && 'From savings'].filter(Boolean).join(' / ') || 'Saved'}</li>
           </ul>
         </div>
         {flows.nodes.length ? (
@@ -156,7 +156,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
               target.kind === 'saved' || target.kind === 'shortfall'
                 ? target.kind === 'saved'
                   ? ' · income minus spending; below zero means drawing from savings'
-                  : ' · spending and money moved into savings minus income; below zero means money left over'
+                  : ' · money taken out of savings categories, plus spending beyond income'
                 : target.kind === 'hub'
                   ? ' · income, or spending when it was higher'
                   : ''

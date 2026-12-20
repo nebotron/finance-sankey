@@ -53,6 +53,8 @@ export interface FlowSummary {
   net: number;
   /** Net money moved into "Savings" categories (negative when more was taken out). */
   savings: number;
+  /** Money taken out of "Savings" categories that had more come out than go in. */
+  fromSavings: number;
   /** What's left after spending and savings categories; below zero it was drawn from other savings. */
   leftover: number;
   /** Income and expense categories with transactions, in tree order (largest first among siblings). */
@@ -80,8 +82,10 @@ const round = (v: number) => Math.round(v * 100) / 100;
  *
  * Money moved into categories under the built-in "Savings" category counts as
  * saved rather than spent: "Saved" splits into those categories plus "Other
- * savings" (whatever income is left over). If more came out of them than went
- * in, "Savings" feeds the hub from the income side instead, without counting as income.
+ * savings" (whatever income is left over). Each category directly under
+ * "Savings" takes its own side: one that had more taken out than put in feeds
+ * the hub from the income side through "From savings", without counting as
+ * income, alongside any spending beyond income ("Other savings" there).
  */
 export function buildFlows(
   txs: Transaction[],
@@ -116,7 +120,21 @@ export function buildFlows(
     const r = roots.get(id)!;
     rootNet.set(r, (rootNet.get(r) ?? 0) + s.total);
   }
-  const sideOf = (id: string): 'in' | 'out' => ((rootNet.get(roots.get(id)!) ?? 0) > 0 ? 'in' : 'out');
+  // Each category nested directly under "Savings" picks its own side, so money taken out of
+  // one savings category and put into another shows both moves instead of netting them.
+  const sideRoot = (id: string) => {
+    if (roots.get(id) !== SAVINGS_ID || id === SAVINGS_ID) return roots.get(id)!;
+    let r = id;
+    while (parents.get(r) !== SAVINGS_ID) r = parents.get(r)!;
+    return r;
+  };
+  const sideNet = new Map<string, number>();
+  for (const [id, s] of signed) {
+    const r = sideRoot(id);
+    sideNet.set(r, (sideNet.get(r) ?? 0) + s.total);
+  }
+  if (rootNet.has(SAVINGS_ID)) sideNet.set(SAVINGS_ID, rootNet.get(SAVINGS_ID)!);
+  const sideOf = (id: string): 'in' | 'out' => ((sideNet.get(sideRoot(id)) ?? 0) > 0 ? 'in' : 'out');
 
   // Positive magnitudes in the direction of the category's side.
   const own = new Map<string, { total: number; count: number }>();
@@ -137,7 +155,8 @@ export function buildFlows(
     const p = parents.get(id);
     if (p) {
       const pr = rolled.get(p) ?? { total: 0, count: 0 };
-      if (r.total > 0) pr.total += r.total;
+      // "Savings" nets categories on either side against each other.
+      if (r.total > 0) pr.total += p === SAVINGS_ID && sideOf(id) !== sideOf(p) ? -r.total : r.total;
       pr.count += r.count;
       rolled.set(p, pr);
     }
@@ -178,12 +197,24 @@ export function buildFlows(
   const taxTotal = totals.find((t) => t.category.id === TAX_CATEGORY_ID);
   const taxes = taxTotal?.side === 'out' ? Math.max(0, taxTotal.total) : 0;
   const net = round(income - expenses);
-  const savingsTotal = totals.find((t) => t.category.id === SAVINGS_ID);
-  const savingsOut = savingsTotal?.side === 'out' ? Math.max(0, savingsTotal.total) : 0;
-  const savingsIn = savingsTotal?.side === 'in' ? Math.max(0, savingsTotal.total) : 0;
+  // Money into and out of savings: each category directly under "Savings" on its own side,
+  // plus anything tagged "Savings" itself.
+  let savingsOut = 0;
+  let savingsIn = 0;
+  for (const t of totals) {
+    if (parents.get(t.category.id) !== SAVINGS_ID || t.total <= 0) continue;
+    if (t.side === 'out') savingsOut += t.total;
+    else savingsIn += t.total;
+  }
+  const ownSavings = signed.get(SAVINGS_ID)?.total ?? 0;
+  if (ownSavings < 0) savingsOut -= ownSavings;
+  else savingsIn += ownSavings;
+  savingsOut = round(savingsOut);
+  savingsIn = round(savingsIn);
   const savings = round(savingsOut - savingsIn);
   const leftover = round(net - savings);
   const saved = round(savingsOut + Math.max(0, leftover));
+  const fromSavings = round(savingsIn + Math.max(0, -leftover));
 
   const nodes: FlowNode[] = [];
   const links: FlowLink[] = [];
@@ -192,19 +223,28 @@ export function buildFlows(
     // A node is drawn only if it and all its ancestors have a positive total.
     const shown = new Set<string>();
     let savedChildren = 0;
+    let fromChildren = 0;
     for (const t of totals) {
-      const p = parents.get(t.category.id);
-      if (t.total <= 0 || (p && !shown.has(p))) continue;
-      shown.add(t.category.id);
       const id = t.category.id;
+      // "Savings" itself is drawn as "Saved" (money in) and "From savings" (money out);
+      // what's nested under it fans out from whichever fits its own side.
+      if (id === SAVINGS_ID) {
+        shown.add(id);
+        continue;
+      }
+      const p = parents.get(id);
+      if (t.total <= 0 || (p && !shown.has(p))) continue;
+      shown.add(id);
       const isSaving = saving.has(id);
-      if (t.side === 'in') {
-        const group: FlowGroup = isSaving ? 'shortfall' : 'income';
-        nodes.push({ id: `in:${id}`, name: t.category.name, group, categoryId: id, column: -(t.depth + 1) });
-        links.push({ source: `in:${id}`, target: p ? `in:${p}` : HUB_ID, value: t.total, group });
+      if (t.side === 'in' && isSaving) {
+        const target = p === SAVINGS_ID ? '__shortfall' : `in:${p}`;
+        if (p === SAVINGS_ID) fromChildren += t.total;
+        nodes.push({ id: `in:${id}`, name: t.category.name, group: 'shortfall', categoryId: id, column: -(t.depth + 1) });
+        links.push({ source: `in:${id}`, target, value: t.total, group: 'shortfall' });
+      } else if (t.side === 'in') {
+        nodes.push({ id: `in:${id}`, name: t.category.name, group: 'income', categoryId: id, column: -(t.depth + 1) });
+        links.push({ source: `in:${id}`, target: p ? `in:${p}` : HUB_ID, value: t.total, group: 'income' });
       } else if (isSaving) {
-        // "Savings" itself is drawn as the "Saved" node; what's nested under it fans out from there.
-        if (id === SAVINGS_ID) continue;
         const source = p === SAVINGS_ID ? '__saved' : `out:${p}`;
         if (p === SAVINGS_ID) savedChildren += t.total;
         nodes.push({ id: `out:${id}`, name: t.category.name, group: 'saved', categoryId: id, column: t.depth + 1 });
@@ -216,9 +256,14 @@ export function buildFlows(
         links.push({ source: p ? `out:${p}` : HUB_ID, target: `out:${id}`, value: t.total, group });
       }
     }
-    if (leftover < 0) {
+    if (fromSavings > 0) {
       nodes.push({ id: '__shortfall', name: 'From savings', group: 'shortfall', column: -1 });
-      links.push({ source: '__shortfall', target: HUB_ID, value: -leftover, group: 'shortfall' });
+      links.push({ source: '__shortfall', target: HUB_ID, value: fromSavings, group: 'shortfall' });
+      const rest = round(fromSavings - fromChildren);
+      if (fromChildren > 0 && rest > 0) {
+        nodes.push({ id: '__shortfall_rest', name: 'Other savings', group: 'shortfall', column: -2 });
+        links.push({ source: '__shortfall_rest', target: '__shortfall', value: rest, group: 'shortfall' });
+      }
     }
     if (saved > 0) {
       nodes.push({ id: '__saved', name: 'Saved', group: 'saved', column: 1 });
@@ -231,7 +276,7 @@ export function buildFlows(
     }
   }
 
-  return { income, expenses, taxes, net, savings, leftover, totals, transferCount, nodes, links };
+  return { income, expenses, taxes, net, savings, fromSavings, leftover, totals, transferCount, nodes, links };
 }
 
 /** What a tapped part of the Sankey measures, for the month-by-month chart. */
@@ -346,8 +391,9 @@ export function monthBuckets(dates: string[], range?: { from: string; to: string
 /**
  * Value of one Sankey element for each month in the range. Category values can
  * go negative (refunds exceeding spending). "Saved" is the signed monthly net
- * (income minus spending) and "From savings" the signed shortfall after money
- * moved into savings categories, so a month that went the other way shows below zero.
+ * (income minus spending), so a month that went the other way shows below zero;
+ * "From savings" is money taken out of savings categories plus any spending
+ * beyond income and money moved into savings.
  */
 export function monthlySeries(
   txs: Transaction[],
@@ -406,8 +452,8 @@ export function monthlySeries(
     } else {
       const f = buildFlows(list, cats, categories);
       // The hub carries income, withdrawals from savings categories, and any shortfall.
-      if (target.kind === 'hub') value = f.income + Math.max(0, -f.savings) + Math.max(0, -f.leftover);
-      else value = target.kind === 'saved' ? f.net : -f.leftover;
+      if (target.kind === 'hub') value = f.income + f.fromSavings;
+      else value = target.kind === 'saved' ? f.net : f.fromSavings;
     }
     return { ...bucket, value: Math.round(value * 100) / 100 };
   });

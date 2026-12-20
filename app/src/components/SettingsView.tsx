@@ -190,7 +190,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
           outweighs money out, and on the spending side otherwise. Categories under <strong>Excluded</strong> (card payments, moves between
           your own accounts, buying/selling investments) are left out so money isn't counted twice. Put a category under{' '}
           <strong>Savings</strong> (e.g. 401(k) contributions, deposits to a brokerage or savings account) to count money moved into it
-          as saved rather than spent: the diagram shows it as part of Saved.
+          as saved rather than spent: the diagram shows it as part of Saved, or under From savings when more came out of it than went in.
         </p>
         <div className="filters">
           <label className="field grow">

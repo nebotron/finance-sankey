@@ -791,9 +791,42 @@ describe('categories grouped with savings', () => {
     expect(f.income).toBe(3000);
     expect(f.net).toBe(-500);
     expect(f.leftover).toBe(0);
-    expect(link(f, 'in:savings', '__hub')).toBe(500);
-    expect(f.nodes.find((n) => n.id === 'in:savings')?.group).toBe('shortfall');
-    expect(f.nodes.some((n) => n.id === '__shortfall')).toBe(false);
+    expect(link(f, 'in:k401', '__shortfall')).toBe(500);
+    expect(link(f, '__shortfall', '__hub')).toBe(500);
+    expect(f.nodes.find((n) => n.id === 'in:k401')).toMatchObject({ group: 'shortfall', column: -2 });
+    expect(f.nodes.some((n) => n.id === 'in:savings' || n.id === '__shortfall_rest')).toBe(false);
+  });
+
+  it('puts each savings category on its own side instead of netting them', () => {
+    const cs: Category[] = [...categories, { id: 'brok', name: 'Brokerage', parentId: 'savings' }, { id: 'emerg', name: 'Emergency', parentId: 'savings' }];
+    const txs = [tx('1', 10000), tx('2', -5000), tx('3', -3500), tx('4', -1000), tx('5', 1300)];
+    const c = cats({ 1: 'salary', 2: 'rent', 3: 'k401', 4: 'brok', 5: 'emerg' });
+    const f = buildFlows(txs, c, cs);
+    expect(f.savings).toBe(3200);
+    expect(f.fromSavings).toBe(1300);
+    expect(f.leftover).toBe(1800);
+    expect(link(f, 'in:emerg', '__shortfall')).toBe(1300);
+    expect(link(f, '__shortfall', '__hub')).toBe(1300);
+    expect(link(f, '__hub', '__saved')).toBe(6300);
+    expect(link(f, '__saved', 'out:k401')).toBe(3500);
+    expect(link(f, '__saved', 'out:brok')).toBe(1000);
+    expect(link(f, '__saved', '__saved_rest')).toBe(1800);
+    expect(f.totals.find((t) => t.category.id === 'savings')).toMatchObject({ side: 'out', total: 3200 });
+    // Withdrawals outweighing deposits overall still leave the deposits in place.
+    const g = buildFlows([...txs.slice(0, 4), tx('5', 9500)], c, cs);
+    expect(g.fromSavings).toBe(9500);
+    expect(link(g, '__saved', 'out:k401')).toBe(3500);
+    expect(link(g, '__hub', '__saved')).toBe(4500 + 10000 + 9500 - 5000 - 4500);
+    expect(monthlySeries([...txs.slice(0, 4), tx('5', 9500)], c, cs, { kind: 'hub' })[0].value).toBe(19500);
+  });
+
+  it('adds spending beyond income under From savings next to savings withdrawals', () => {
+    const cs: Category[] = [...categories, { id: 'emerg', name: 'Emergency', parentId: 'savings' }];
+    const f = buildFlows([tx('1', 3000), tx('2', -4000), tx('3', 500)], cats({ 1: 'salary', 2: 'rent', 3: 'emerg' }), cs);
+    expect(f.leftover).toBe(-500);
+    expect(link(f, '__shortfall', '__hub')).toBe(1000);
+    expect(link(f, 'in:emerg', '__shortfall')).toBe(500);
+    expect(link(f, '__shortfall_rest', '__shortfall')).toBe(500);
   });
 
   it('keeps Savings at the top level and adds it to older data before Excluded', () => {
