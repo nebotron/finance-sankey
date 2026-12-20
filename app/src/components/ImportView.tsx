@@ -12,6 +12,8 @@ import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
 import { pdfToLines } from '../lib/pdf';
 import { cardStatementsToRows, parseVenmoCardStatement, type CardStatement } from '../lib/venmoCard';
+import { applyPayStatements, parsePayStatement, uniqueStatements, type PayStatement } from '../lib/payStatement';
+import { expandFiles, filesFromDrop } from '../lib/files';
 
 interface Props {
   state: AppState;
@@ -79,18 +81,27 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
     const errors: string[] = [];
     const statements: CardStatement[] = [];
     const statementNames: string[] = [];
-    const list = Array.from(files);
-    if (list.some(isPdf)) setBusy(true);
+    const payStatements: PayStatement[] = [];
+    setBusy(true);
     try {
-      for (const f of list) {
+      const expanded = await expandFiles(Array.from(files));
+      errors.push(...expanded.errors);
+      for (const f of expanded.files) {
         if (isPdf(f)) {
           try {
-            const s = parseVenmoCardStatement(await pdfToLines(await f.arrayBuffer()));
+            const lines = await pdfToLines(await f.arrayBuffer());
+            const pay = parsePayStatement(lines);
+            if (pay) {
+              if (pay.ok) payStatements.push(pay.statement);
+              else errors.push(`${f.name}: pay statement not imported: ${pay.error}`);
+              continue;
+            }
+            const s = parseVenmoCardStatement(lines);
             if (s) {
               statements.push(s);
               statementNames.push(f.name);
             } else {
-              errors.push(`${f.name}: not a recognized statement. PDF import reads Venmo Credit Card statements; for other accounts, download a CSV.`);
+              errors.push(`${f.name}: not a recognized statement. PDF import reads ADP pay statements and Venmo Credit Card statements; for other accounts, download a CSV.`);
             }
           } catch (e) {
             errors.push(`${f.name}: couldn't read this PDF (${(e as Error).message}).`);
@@ -98,7 +109,7 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
           continue;
         }
         if (!/\.(csv|txt|tsv)$/i.test(f.name) && f.type && !/csv|text/.test(f.type)) {
-          errors.push(`${f.name}: only CSV files and Venmo Credit Card PDF statements are supported. Most banks offer a CSV export under "Download transactions".`);
+          errors.push(`${f.name}: only CSV files, zip archives and PDF statements (ADP pay statements, Venmo Credit Card) are supported. Most banks offer a CSV export under "Download transactions".`);
           continue;
         }
         const rows = parseCsvText(await f.text());
@@ -109,11 +120,28 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
         out.push({ name: f.name, rows });
       }
       if (statements.length) out.push(statementsToPending(statements, statementNames));
+      if (payStatements.length) importPayStatements(payStatements);
     } finally {
       setBusy(false);
     }
     setError(errors.length ? errors.join(' ') : null);
     setQueue((q) => [...q, ...out]);
+  };
+
+  /** Pay statements need no column mapping or account choice, so they're imported straight away. */
+  const importPayStatements = (list: PayStatement[]) => {
+    const unique = uniqueStatements(list);
+    const name = unique.length === 1 ? `Pay statement ${unique[0].payDate}` : `Pay statements (${unique.length})`;
+    const { record } = applyPayStatements(state, unique, name);
+    const range = unique.length === 1 ? unique[0].payDate : `${unique[0].payDate} to ${unique[unique.length - 1].payDate}`;
+    const tax = unique.reduce((a, s) => a + s.taxTotal, 0);
+    const health = unique.reduce((a, s) => a + s.healthTotal, 0);
+    update((s) => applyPayStatements(s, unique, name).state);
+    setLog((l) => [
+      ...l,
+      `${unique.length} pay statement${unique.length > 1 ? 's' : ''} (${range}): ${fmtMoneyExact(tax)} tax and ${fmtMoneyExact(health)} health premiums withheld. ` +
+        `${record.added} transactions added to Payroll${record.duplicates ? `, ${record.duplicates} already imported` : ''}.`,
+    ]);
   };
 
   const current = queue[0];
@@ -137,17 +165,37 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            addFiles(e.dataTransfer.files);
+            filesFromDrop(e.dataTransfer).then(addFiles, (err) => setError(String(err?.message ?? err)));
           }}
         >
           <Input
             type="file"
-            accept=".csv,.tsv,.txt,text/csv,.pdf,application/pdf"
+            accept=".csv,.tsv,.txt,text/csv,.pdf,application/pdf,.zip,application/zip"
             multiple
-            onChange={(e) => e.target.files && addFiles(e.target.files)}
+            onChange={(e) => {
+              if (e.target.files) addFiles(e.target.files);
+              e.target.value = '';
+            }}
           />
-          {busy ? <strong>Reading PDFs…</strong> : <><strong>Choose CSV or PDF files</strong> or drag them here</>}
+          {busy ? <strong>Reading files…</strong> : <><strong>Choose files</strong> (CSV, PDF or zip) or drag files and folders here</>}
         </label>
+        <p className="small muted">
+          Or{' '}
+          <label className="link-btn folder-pick">
+            choose a whole folder
+            <input
+              type="file"
+              multiple
+              {...{ webkitdirectory: '' }}
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          . ADP pay statements are imported straight into a Payroll account: the taxes and health premiums withheld from each paycheck
+          count as income and as Taxes and Health spending.
+        </p>
         <p className="small muted">
           Just exploring?{' '}
           <button

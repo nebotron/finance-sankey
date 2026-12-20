@@ -489,7 +489,8 @@ button:disabled {
 }
 .dropzone strong { color: var(--accent); }
 .dropzone.dragging { border-color: var(--accent); background: var(--info-bg); }
-.dropzone input { display: none; }
+.dropzone input, .folder-pick input { display: none; }
+.folder-pick { cursor: pointer; }
 .import-log { padding-left: 4px; list-style: none; }
 .mapper-grid {
   display: grid;

@@ -4,6 +4,7 @@ import { loadState, requestPersistence, saveState } from './lib/storage';
 import { categorizeAll } from './lib/categorize';
 import { averageMonthlyExpenses } from './lib/flows';
 import { findMatchedTransfers } from './lib/transfers';
+import { PAYROLL_ACCOUNT_ID } from './lib/payStatement';
 import { Dashboard } from './components/Dashboard';
 import { ImportView } from './components/ImportView';
 import { TransactionsView, UNCAT_FILTER, type TxFilter } from './components/TransactionsView';
@@ -205,7 +206,7 @@ export default function App() {
   );
 
   // Pairs with equal and opposite amounts up to 4 days apart: left out of every total.
-  const matchedTransfers = useMemo(() => findMatchedTransfers(state?.transactions ?? []), [state?.transactions]);
+  const matchedTransfers = useMemo(() => findMatchedTransfers((state?.transactions ?? []).filter((t) => t.accountId !== PAYROLL_ACCOUNT_ID)), [state?.transactions]);
 
   const expenses = useMemo(
     () =>

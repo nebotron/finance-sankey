@@ -6,7 +6,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 
 ## Features
 
-- **Import** CSVs from any bank: header row, date, description, and amount (or separate debit/credit columns) are auto-detected, with a preview and manual overrides. Mappings are remembered per file format. Re-importing overlapping date ranges skips duplicates.
+- **Import** CSVs from any bank, several files, whole folders or zip archives at once: header row, date, description, and amount (or separate debit/credit columns) are auto-detected, with a preview and manual overrides. Mappings are remembered per file format. Re-importing overlapping date ranges skips duplicates.
 - **Sankey diagram** of income → spending categories → saved (or "from savings" in a deficit month), with date-range and account filters, hover details. Tap any node or flow to chart its value month by month, then jump to the underlying transactions.
 - **Substring rules**: search the Transactions tab for text like `trader joe`, pick a category, and click *Create rule*: every match is re-tagged at once. Rules are case-insensitive substring matches, shown in lowercase, and ordered (first match wins). You can also set the category on a single transaction by hand, which overrides rules (click *manual ✕* to hand it back to the rules). On any transaction, click *no rule · add* (or the rule it matched) to start a rule pre-filled from its description.
 - **Nested categories**: give any category a parent and the diagram shows the parent as one flow that splits into its children. By default an *Expenses* category holds all spending except taxes, so money flows Income → Taxes / Expenses (→ Rent, Groceries…) / Saved. Categories that bring money in can be grouped the same way on the left. Filtering transactions by a parent includes everything under it.
@@ -22,7 +22,7 @@ A private, in-browser budgeting app. Import CSV transaction exports from your cr
 ## Tips
 
 - Credit card exports differ on sign. After import, purchases should be negative. Use *Flip signs* in the import screen if they aren't (it's guessed automatically for credit cards).
-- Paychecks usually arrive net of withholding, so *Taxes* only shows taxes paid from your accounts (estimated payments, balances due). To include withholding, add the gross-up manually or accept the net view.
+- Paychecks arrive net of withholding. To count what was withheld, drop your ADP pay statement PDFs (or a zip of them) on the Import page: they go straight into a *Payroll* account, where the taxes and medical/dental/vision premiums withheld from each paycheck appear twice, as income (*Salary*, or *Stock compensation* for RSU vests) and as *Taxes* or *Health* spending. Each transaction's note lists the breakdown (Federal, Medicare…). Change where premiums go with a rule on `health premiums`.
 - Brokerage exports work best with the *Action* and *Description* columns combined (the default), so rules like `dividend`, `you bought` and `rsu` can match.
 
 ## Project layout

@@ -134,6 +134,8 @@ export interface ParsedRow {
   date: string;
   description: string;
   amount: number;
+  /** Detail kept alongside the transaction, e.g. a pay statement's tax breakdown. */
+  note?: string;
 }
 
 export interface ApplyResult {
@@ -188,6 +190,8 @@ export function toTransactions(rows: ParsedRow[], accountId: string): Transactio
     const key = `${accountId}|${r.date}|${r.description}|${r.amount.toFixed(2)}`;
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
-    return { id: `tx-${hash(`${key}|${n}`)}`, accountId, date: r.date, description: r.description, amount: r.amount };
+    const tx: Transaction = { id: `tx-${hash(`${key}|${n}`)}`, accountId, date: r.date, description: r.description, amount: r.amount };
+    if (r.note) tx.note = r.note;
+    return tx;
   });
 }

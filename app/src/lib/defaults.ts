@@ -48,6 +48,11 @@ type Seed = [categoryId: string, patterns: string[]];
 // Order matters: the first matching rule wins, so specific patterns come first
 // (e.g. "uber eats" before "uber").
 const SEED: Seed[] = [
+  // Transactions generated from pay statements; see PAYROLL_RULES in payStatement.ts.
+  ['stock', ['stock vest withheld']],
+  ['salary', ['pay withheld']],
+  ['taxes', ['taxes withheld']],
+  ['health', ['health premiums']],
   ['transfer', ['payment thank you', 'payment - thank', 'autopay', 'online transfer', 'transfer to', 'transfer from', 'card payment', 'mobile payment', 'funds transfer', 'transfer of assets', 'wire transfer']],
   ['stock', ['rsu', 'espp', 'stock plan', 'restricted stock']],
   ['salary', ['payroll', 'direct dep', 'salary']],
