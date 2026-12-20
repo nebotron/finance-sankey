@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Account, AccountType, AppState } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
-import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, emptyState, uid } from '../lib/defaults';
+import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, SAVINGS_ID, emptyState, uid } from '../lib/defaults';
 import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
 import { mergeCategories, mergeError } from '../lib/merge';
 import { BackupPanel } from './BackupPanel';
@@ -188,7 +188,9 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
           Give a category a <strong>parent</strong> to nest it: the diagram shows the parent as one flow that splits into its children,
           e.g. Income → Taxes, Expenses (→ Rent, Groceries…) and Saved. A top-level category goes on the income side when money into it
           outweighs money out, and on the spending side otherwise. Categories under <strong>Excluded</strong> (card payments, moves between
-          your own accounts, buying/selling investments) are left out so money isn't counted twice.
+          your own accounts, buying/selling investments) are left out so money isn't counted twice. Put a category under{' '}
+          <strong>Savings</strong> (e.g. 401(k) contributions, deposits to a brokerage or savings account) to count money moved into it
+          as saved rather than spent: the diagram shows it as part of Saved.
         </p>
         <div className="filters">
           <label className="field grow">
@@ -230,8 +232,8 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                     className="parent-select"
                     value={parents.get(c.id) ?? ''}
                     aria-label="Parent category"
-                    disabled={c.id === EXCLUDED_ID}
-                    title={c.id === EXCLUDED_ID ? 'Excluded always stays at the top level' : undefined}
+                    disabled={c.id === EXCLUDED_ID || c.id === SAVINGS_ID}
+                    title={c.id === EXCLUDED_ID || c.id === SAVINGS_ID ? `${c.name} always stays at the top level` : undefined}
                     onChange={(e) => setParent(c.id, e.target.value)}>
                     <option value="">No parent</option>
                     {parentOptions(state.categories, c.id).map((p) => (
@@ -244,7 +246,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                 <td className="num muted">{catCount.get(c.id) ?? 0} transactions</td>
                 <td className="num">
                   {BUILTIN_CATEGORY_IDS.has(c.id) ? (
-                    <span className="small muted">{c.id === EXCLUDED_ID ? 'built-in' : 'built-in fallback'}</span>
+                    <span className="small muted">{c.id === EXCLUDED_ID || c.id === SAVINGS_ID ? 'built-in' : 'built-in fallback'}</span>
                   ) : (
                     <button
                       className="secondary danger"

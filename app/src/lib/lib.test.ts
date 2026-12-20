@@ -754,3 +754,62 @@ describe('mergeCategories', () => {
     expect(mergeCategories(s, UNCAT_EXPENSE, 'food').state).toBe(s);
   });
 });
+
+describe('categories grouped with savings', () => {
+  const tx = (id: string, amount: number, date = '2025-01-01'): Transaction => ({ id, accountId: 'a', date, description: '', amount });
+  const categories: Category[] = [
+    ...DEFAULT_CATEGORIES,
+    { id: 'k401', name: '401(k)', parentId: 'savings' },
+  ];
+  const cats = (m: Record<string, string>) => new Map(Object.entries(m).map(([k, v]) => [k, { categoryId: v, source: 'rule' as const }]));
+  const link = (f: ReturnType<typeof buildFlows>, s: string, t: string) => f.links.find((l) => l.source === s && l.target === t)?.value;
+
+  it('counts money moved into a savings category as saved, not spent', () => {
+    const f = buildFlows([tx('1', 5000), tx('2', -2000), tx('3', -1000)], cats({ 1: 'salary', 2: 'rent', 3: 'k401' }), categories);
+    expect(f.expenses).toBe(2000);
+    expect(f.net).toBe(3000);
+    expect(f.savings).toBe(1000);
+    expect(f.leftover).toBe(2000);
+    expect(link(f, '__hub', '__saved')).toBe(3000);
+    expect(link(f, '__saved', 'out:k401')).toBe(1000);
+    expect(link(f, '__saved', '__saved_rest')).toBe(2000);
+    expect(f.nodes.find((n) => n.id === 'out:k401')).toMatchObject({ group: 'saved', column: 2 });
+    expect(f.nodes.some((n) => n.id === 'out:savings')).toBe(false);
+  });
+
+  it('draws the rest from savings when savings categories exceed what was left over', () => {
+    const f = buildFlows([tx('1', 3000), tx('2', -2500), tx('3', -1000)], cats({ 1: 'salary', 2: 'rent', 3: 'k401' }), categories);
+    expect(f.net).toBe(500);
+    expect(f.leftover).toBe(-500);
+    expect(link(f, '__shortfall', '__hub')).toBe(500);
+    expect(link(f, '__hub', '__saved')).toBe(1000);
+    expect(f.nodes.some((n) => n.id === '__saved_rest')).toBe(false);
+  });
+
+  it('shows net withdrawals from savings on the income side without counting them as income', () => {
+    const f = buildFlows([tx('1', 3000), tx('2', -3500), tx('3', 500)], cats({ 1: 'salary', 2: 'rent', 3: 'k401' }), categories);
+    expect(f.income).toBe(3000);
+    expect(f.net).toBe(-500);
+    expect(f.leftover).toBe(0);
+    expect(link(f, 'in:savings', '__hub')).toBe(500);
+    expect(f.nodes.find((n) => n.id === 'in:savings')?.group).toBe('shortfall');
+    expect(f.nodes.some((n) => n.id === '__shortfall')).toBe(false);
+  });
+
+  it('keeps Savings at the top level and adds it to older data before Excluded', () => {
+    const parents = resolveParents([...categories, { id: 'savings', name: 'Savings', parentId: 'expenses' }].slice(1));
+    expect(parents.get('savings')).toBeUndefined();
+    expect(parentOptions(categories, 'savings')).toEqual([]);
+    const s = normalizeState({ version: 3, categories: DEFAULT_CATEGORIES.filter((c) => c.id !== 'savings') });
+    const ids = s.categories.map((c) => c.id);
+    expect(ids.indexOf('savings')).toBe(ids.indexOf('excluded') - 1);
+  });
+
+  it('charts the hub and shortfall including savings categories', () => {
+    const txs = [tx('1', 3000), tx('2', -2500), tx('3', -1000)];
+    const c = cats({ 1: 'salary', 2: 'rent', 3: 'k401' });
+    expect(monthlySeries(txs, c, categories, { kind: 'hub' })[0].value).toBe(3500);
+    expect(monthlySeries(txs, c, categories, { kind: 'shortfall' })[0].value).toBe(500);
+    expect(monthlySeries(txs, c, categories, { kind: 'saved' })[0].value).toBe(500);
+  });
+});
