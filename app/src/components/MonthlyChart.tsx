@@ -140,10 +140,6 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
           <span className="stat-label">Total</span>
           <strong>{fmtMoney(total)}</strong>
         </div>
-        <div>
-          <span className="stat-label">Months</span>
-          <strong>{n}</strong>
-        </div>
       </div>
 
       <div className="monthly-wrap" ref={wrapRef} onPointerLeave={() => setActive(null)}>
