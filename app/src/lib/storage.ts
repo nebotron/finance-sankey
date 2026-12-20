@@ -1,7 +1,7 @@
 import { get, set, del } from 'idb-keyval';
 import type { AppState, Category } from '../types';
 import { normalizeRule } from './categorize';
-import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
+import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXCLUDED_ID, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
 
 const KEY = 'finance-sankey/state-v1';
 
@@ -11,7 +11,7 @@ export function normalizeState(raw: unknown): AppState {
   if (!raw || typeof raw !== 'object') return base;
   const s = raw as Partial<AppState>;
   const state: AppState = {
-    version: 2,
+    version: 3,
     accounts: Array.isArray(s.accounts) ? s.accounts : [],
     // Drop malformed per-transaction category overrides and notes.
     transactions: Array.isArray(s.transactions)
@@ -33,23 +33,28 @@ export function normalizeState(raw: unknown): AppState {
     mappings: s.mappings && typeof s.mappings === 'object' ? s.mappings : {},
     imports: Array.isArray(s.imports) ? s.imports : [],
   };
+  const version = typeof s.version === 'number' ? s.version : 1;
+  if (version < 2) state.categories = addExpensesGroup(state.categories as LegacyCategory[]);
+  if (version < 3) state.categories = dropKinds(state.categories as LegacyCategory[]);
   for (const id of BUILTIN_CATEGORY_IDS) {
     if (!state.categories.some((c) => c.id === id)) {
       state.categories.push({ ...DEFAULT_CATEGORIES.find((c) => c.id === id)! });
     }
   }
-  if (typeof s.version !== 'number' || s.version < 2) state.categories = addExpensesGroup(state.categories);
   return state;
 }
+
+/** Categories as saved before version 3, when each had an income/expense/transfer kind. */
+type LegacyCategory = Category & { kind?: 'income' | 'expense' | 'transfer' };
 
 /**
  * Data saved before categories could be nested gets an "Expenses" parent holding
  * every expense category except taxes, so the diagram shows income → taxes /
  * expenses / saved. Users can rearrange or remove it under Accounts & categories.
  */
-function addExpensesGroup(categories: Category[]): Category[] {
+function addExpensesGroup(categories: LegacyCategory[]): LegacyCategory[] {
   if (categories.some((c) => c.parentId)) return categories;
-  const group: Category = { id: EXPENSES_GROUP_ID, name: 'Expenses', kind: 'expense' };
+  const group: LegacyCategory = { id: EXPENSES_GROUP_ID, name: 'Expenses', kind: 'expense' };
   let out = categories;
   if (!out.some((c) => c.id === EXPENSES_GROUP_ID)) {
     const at = out.findIndex((c) => c.id === TAX_CATEGORY_ID);
@@ -60,6 +65,27 @@ function addExpensesGroup(categories: Category[]): Category[] {
   return out.map((c) =>
     c.kind === 'expense' && c.id !== EXPENSES_GROUP_ID && c.id !== TAX_CATEGORY_ID ? { ...c, parentId: EXPENSES_GROUP_ID } : c,
   );
+}
+
+/**
+ * Version 3 dropped category kinds: the diagram side now follows the sign of each
+ * top-level category's net. Old "transfer" categories move under the built-in
+ * "Excluded" parent, and parent links across kinds (which used to be ignored) are dropped.
+ */
+function dropKinds(categories: LegacyCategory[]): Category[] {
+  const kindOf = new Map(categories.map((c) => [c.id, c.kind]));
+  const out: Category[] = categories.map(({ kind, parentId, ...c }) => {
+    const sameKindParent = parentId && kindOf.has(parentId) && kindOf.get(parentId) === kind ? parentId : undefined;
+    if (kind === 'transfer' && !sameKindParent && c.id !== EXCLUDED_ID) return { ...c, parentId: EXCLUDED_ID };
+    return sameKindParent ? { ...c, parentId: sameKindParent } : c;
+  });
+  if (!out.some((c) => c.id === EXCLUDED_ID)) {
+    const at = out.findIndex((c) => c.parentId === EXCLUDED_ID);
+    const group = { ...DEFAULT_CATEGORIES.find((c) => c.id === EXCLUDED_ID)! };
+    if (at >= 0) out.splice(at, 0, group);
+    else out.push(group);
+  }
+  return out;
 }
 
 /** Throws if storage can't be read, so callers never mistake a failure for "no data". */

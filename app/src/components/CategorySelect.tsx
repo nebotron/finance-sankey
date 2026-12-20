@@ -1,11 +1,10 @@
 import { Select, Input } from './Findable';
 import { useState } from 'react';
-import type { Category, CategoryKind } from '../types';
+import type { Category } from '../types';
 import { categoryTree } from '../lib/hierarchy';
 import type { Updater } from '../App';
 import { uid } from '../lib/defaults';
 
-const KIND_LABEL: Record<CategoryKind, string> = { income: 'Income', expense: 'Expenses', transfer: 'Excluded (transfers)' };
 const NEW_CATEGORY = '__new_category__';
 
 interface Props {
@@ -15,37 +14,52 @@ interface Props {
   extra?: { value: string; label: string }[];
   ariaLabel?: string;
   /** When given, the dropdown offers "+ New category…"; returns the id of the created (or existing) category. */
-  onCreate?: (name: string, kind: CategoryKind) => string;
+  onCreate?: (name: string, parentId: string | undefined) => string;
   className?: string;
 }
 
-/** Builds an `onCreate` handler that adds a category to state, reusing one with the same name and type if it exists. */
+/** Builds an `onCreate` handler that adds a category to state, reusing one with the same name if it exists. */
 export function categoryCreator(categories: Category[], update: Updater) {
-  return (name: string, kind: CategoryKind): string => {
-    const existing = categories.find((c) => c.kind === kind && c.name.trim().toLowerCase() === name.toLowerCase());
+  return (name: string, parentId: string | undefined): string => {
+    const existing = categories.find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
     if (existing) return existing.id;
     const id = uid('cat');
-    update((s) => ({ ...s, categories: [...s.categories, { id, name, kind }] }));
+    update((s) => ({ ...s, categories: [...s.categories, { id, name, ...(parentId ? { parentId } : {}) }] }));
     return id;
   };
+}
+
+/** Options for every category in tree order, indented by depth. */
+export function CategoryOptions({ categories }: { categories: Category[] }) {
+  return (
+    <>
+      {categoryTree(categories).map(({ category: c, depth }) => (
+        <option key={c.id} value={c.id}>
+          {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
+        </option>
+      ))}
+    </>
+  );
 }
 
 export function CategorySelect({ categories, value, onChange, extra = [], ariaLabel, onCreate, className }: Props) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<CategoryKind>('expense');
+  const [parent, setParent] = useState('');
 
   if (creating && onCreate) {
     const submit = () => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      onChange(onCreate(trimmed, kind));
+      onChange(onCreate(trimmed, parent || undefined));
       setCreating(false);
       setName('');
+      setParent('');
     };
     const cancel = () => {
       setCreating(false);
       setName('');
+      setParent('');
     };
     return (
       <span className="new-category">
@@ -65,10 +79,9 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
             }
           }}
         />
-        <Select value={kind} onChange={(e) => setKind(e.target.value as CategoryKind)} aria-label="New category type">
-          <option value="income">Income</option>
-          <option value="expense">Expense</option>
-          <option value="transfer">Excluded</option>
+        <Select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Parent of the new category">
+          <option value="">Top level</option>
+          <CategoryOptions categories={categories} />
         </Select>
         <button type="button" className="primary" disabled={!name.trim()} onClick={submit}>
           Add
@@ -80,7 +93,6 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
     );
   }
 
-  const tree = categoryTree(categories);
   return (
     <Select
       value={value}
@@ -96,17 +108,7 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
           {o.label}
         </option>
       ))}
-      {(['income', 'expense', 'transfer'] as const).map((kind) => (
-        <optgroup key={kind} label={KIND_LABEL[kind]}>
-          {tree
-            .filter((e) => e.category.kind === kind)
-            .map(({ category: c, depth }) => (
-              <option key={c.id} value={c.id}>
-                {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
-              </option>
-            ))}
-        </optgroup>
-      ))}
+      <CategoryOptions categories={categories} />
       {onCreate && <option value={NEW_CATEGORY}>+ New category…</option>}
     </Select>
   );

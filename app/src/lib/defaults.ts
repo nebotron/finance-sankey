@@ -6,35 +6,38 @@ export const UNCAT_EXPENSE = 'uncat-expense';
 export const TAX_CATEGORY_ID = 'taxes';
 /** Default parent for all spending except taxes. */
 export const EXPENSES_GROUP_ID = 'expenses';
+/** Everything nested under this category is left out of the diagram and totals. */
+export const EXCLUDED_ID = 'excluded';
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'salary', name: 'Salary', kind: 'income' },
-  { id: 'stock', name: 'Stock compensation', kind: 'income' },
-  { id: 'invest-income', name: 'Investment income', kind: 'income' },
-  { id: UNCAT_INCOME, name: 'Other income', kind: 'income' },
+  { id: 'salary', name: 'Salary' },
+  { id: 'stock', name: 'Stock compensation' },
+  { id: 'invest-income', name: 'Investment income' },
+  { id: UNCAT_INCOME, name: 'Other income' },
 
-  { id: 'taxes', name: 'Taxes', kind: 'expense' },
-  { id: EXPENSES_GROUP_ID, name: 'Expenses', kind: 'expense' },
-  { id: 'rent', name: 'Rent & mortgage', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'utilities', name: 'Utilities', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'groceries', name: 'Groceries', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'restaurants', name: 'Restaurants', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'transport', name: 'Transportation', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'shopping', name: 'Shopping', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'travel', name: 'Travel', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'entertainment', name: 'Entertainment', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'subscriptions', name: 'Subscriptions', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'health', name: 'Health', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'insurance', name: 'Insurance', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: 'fees', name: 'Fees & interest', kind: 'expense', parentId: EXPENSES_GROUP_ID },
-  { id: UNCAT_EXPENSE, name: 'Uncategorized', kind: 'expense', parentId: EXPENSES_GROUP_ID },
+  { id: 'taxes', name: 'Taxes' },
+  { id: EXPENSES_GROUP_ID, name: 'Expenses' },
+  { id: 'rent', name: 'Rent & mortgage', parentId: EXPENSES_GROUP_ID },
+  { id: 'utilities', name: 'Utilities', parentId: EXPENSES_GROUP_ID },
+  { id: 'groceries', name: 'Groceries', parentId: EXPENSES_GROUP_ID },
+  { id: 'restaurants', name: 'Restaurants', parentId: EXPENSES_GROUP_ID },
+  { id: 'transport', name: 'Transportation', parentId: EXPENSES_GROUP_ID },
+  { id: 'shopping', name: 'Shopping', parentId: EXPENSES_GROUP_ID },
+  { id: 'travel', name: 'Travel', parentId: EXPENSES_GROUP_ID },
+  { id: 'entertainment', name: 'Entertainment', parentId: EXPENSES_GROUP_ID },
+  { id: 'subscriptions', name: 'Subscriptions', parentId: EXPENSES_GROUP_ID },
+  { id: 'health', name: 'Health', parentId: EXPENSES_GROUP_ID },
+  { id: 'insurance', name: 'Insurance', parentId: EXPENSES_GROUP_ID },
+  { id: 'fees', name: 'Fees & interest', parentId: EXPENSES_GROUP_ID },
+  { id: UNCAT_EXPENSE, name: 'Uncategorized', parentId: EXPENSES_GROUP_ID },
 
-  { id: 'transfer', name: 'Transfers & card payments', kind: 'transfer' },
-  { id: 'investments', name: 'Investment buys/sells', kind: 'transfer' },
+  { id: EXCLUDED_ID, name: 'Excluded' },
+  { id: 'transfer', name: 'Transfers & card payments', parentId: EXCLUDED_ID },
+  { id: 'investments', name: 'Investment buys/sells', parentId: EXCLUDED_ID },
 ];
 
 /** Categories that must always exist (fallbacks for unmatched transactions). */
-export const BUILTIN_CATEGORY_IDS = new Set([UNCAT_INCOME, UNCAT_EXPENSE]);
+export const BUILTIN_CATEGORY_IDS = new Set([UNCAT_INCOME, UNCAT_EXPENSE, EXCLUDED_ID]);
 
 type Seed = [categoryId: string, patterns: string[]];
 
@@ -79,7 +82,7 @@ export function defaultRules(): Rule[] {
 
 export function emptyState(): AppState {
   return {
-    version: 2,
+    version: 3,
     accounts: [],
     transactions: [],
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),

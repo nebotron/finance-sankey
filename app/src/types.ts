@@ -48,15 +48,14 @@ export interface ImportRecord {
   removedAt?: string;
 }
 
-export type CategoryKind = 'income' | 'expense' | 'transfer';
-
 export interface Category {
   id: string;
   name: string;
-  kind: CategoryKind;
   /**
-   * Optional parent category of the same kind. Parents roll up their children in
-   * the diagram, e.g. an "Expenses" category holding everything but taxes.
+   * Optional parent category. Parents roll up their children in the diagram, e.g. an
+   * "Expenses" category holding everything but taxes. A top-level category goes on the
+   * income side of the diagram when its net is positive and the spending side when it
+   * is negative; everything under the built-in "Excluded" category is left out.
    */
   parentId?: string;
 }
@@ -80,8 +79,8 @@ export interface ColumnMapping {
 }
 
 export interface AppState {
-  /** 2 added category hierarchy (Category.parentId). */
-  version: 2;
+  /** 2 added category hierarchy (Category.parentId); 3 replaced category kinds with sign inference and the "Excluded" parent. */
+  version: 3;
   accounts: Account[];
   transactions: Transaction[];
   categories: Category[];

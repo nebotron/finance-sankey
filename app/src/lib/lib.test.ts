@@ -6,6 +6,17 @@ import { findMatchedTransfers } from './transfers';
 import { DEFAULT_CATEGORIES, defaultRules } from './defaults';
 import type { AppState, Rule, Transaction } from '../types';
 
+/** Categories as saved before nesting (version 1), when each had a kind. */
+const LEGACY_V1_CATEGORIES = [
+  { id: 'salary', name: 'Salary', kind: 'income' },
+  { id: 'uncat-income', name: 'Other income', kind: 'income' },
+  { id: 'taxes', name: 'Taxes', kind: 'expense' },
+  { id: 'groceries', name: 'Groceries', kind: 'expense' },
+  { id: 'uncat-expense', name: 'Uncategorized', kind: 'expense' },
+  { id: 'transfer', name: 'Transfers & card payments', kind: 'transfer' },
+  { id: 'investments', name: 'Investment buys/sells', kind: 'transfer' },
+];
+
 describe('parseAmount', () => {
   it.each([
     ['$1,234.56', 1234.56],
@@ -294,9 +305,9 @@ describe('category hierarchy', () => {
 
   it('nests income categories on the left', () => {
     const categories: Category[] = [
-      { id: 'work', name: 'Work', kind: 'income' },
-      { id: 'salary', name: 'Salary', kind: 'income', parentId: 'work' },
-      { id: 'bonus', name: 'Bonus', kind: 'income', parentId: 'work' },
+      { id: 'work', name: 'Work' },
+      { id: 'salary', name: 'Salary', parentId: 'work' },
+      { id: 'bonus', name: 'Bonus', parentId: 'work' },
     ];
     const f = buildFlows(
       [tx('1', 100), tx('2', 30)],
@@ -311,17 +322,17 @@ describe('category hierarchy', () => {
     expect(f.nodes.find((n) => n.id === 'in:salary')?.column).toBe(-2);
   });
 
-  it('ignores cycles, missing parents and parents of another kind', () => {
+  it('ignores cycles and missing parents, and keeps Excluded at the top level', () => {
     const categories: Category[] = [
-      { id: 'a', name: 'A', kind: 'expense', parentId: 'b' },
-      { id: 'b', name: 'B', kind: 'expense', parentId: 'a' },
-      { id: 'c', name: 'C', kind: 'expense', parentId: 'nope' },
-      { id: 'd', name: 'D', kind: 'income', parentId: 'c' },
+      { id: 'a', name: 'A', parentId: 'b' },
+      { id: 'b', name: 'B', parentId: 'a' },
+      { id: 'c', name: 'C', parentId: 'nope' },
+      { id: 'excluded', name: 'Excluded', parentId: 'c' },
     ];
     const p = resolveParents(categories);
     expect([p.get('a'), p.get('b')].filter(Boolean)).toHaveLength(1);
     expect(p.get('c')).toBeUndefined();
-    expect(p.get('d')).toBeUndefined();
+    expect(p.get('excluded')).toBeUndefined();
     expect(categoryTree(categories)).toHaveLength(4);
   });
 
@@ -331,23 +342,73 @@ describe('category hierarchy', () => {
     const opts = parentOptions(DEFAULT_CATEGORIES, 'expenses').map((c) => c.id);
     expect(opts).toContain('taxes');
     expect(opts).not.toContain('groceries');
-    expect(opts).not.toContain('salary');
+    expect(opts).toContain('salary');
+    expect(parentOptions(DEFAULT_CATEGORIES, 'excluded')).toEqual([]);
   });
 
   it('groups everything but taxes under Expenses when loading older data', () => {
-    const old = DEFAULT_CATEGORIES.filter((c) => c.id !== 'expenses').map(({ parentId: _p, ...c }) => c);
-    old.push({ id: 'kids', name: 'Childcare', kind: 'expense' });
-    const s = normalizeState({ version: 1, categories: old, transactions: [] });
-    expect(s.version).toBe(2);
+    const old = [...LEGACY_V1_CATEGORIES, { id: 'kids', name: 'Childcare', kind: 'expense' }];
+    const s = normalizeState({ version: 1, categories: old as Category[], transactions: [] });
+    expect(s.version).toBe(3);
     const byId = new Map(s.categories.map((c) => [c.id, c]));
-    expect(byId.get('expenses')?.kind).toBe('expense');
+    expect(byId.get('expenses')).toBeDefined();
     expect(byId.get('kids')?.parentId).toBe('expenses');
     expect(byId.get('uncat-expense')?.parentId).toBe('expenses');
     expect(byId.get('taxes')?.parentId).toBeUndefined();
     expect(byId.get('salary')?.parentId).toBeUndefined();
+    // Kinds are gone; transfer categories move under Excluded.
+    expect(s.categories.some((c) => 'kind' in c)).toBe(false);
+    expect(byId.get('transfer')?.parentId).toBe('excluded');
+    expect(byId.get('investments')?.parentId).toBe('excluded');
+    expect(byId.get('excluded')?.parentId).toBeUndefined();
     // Already-migrated data is left alone, even if the user removed every parent.
     const flat = normalizeState({ ...s, categories: s.categories.map(({ parentId: _p, ...c }) => c) });
     expect(flat.categories.some((c) => c.parentId)).toBe(false);
+  });
+});
+
+describe('sides inferred from the sign of each top-level category', () => {
+  const tx = (id: string, amount: number): Transaction => ({ id, accountId: 'a', date: '2025-01-01', description: '', amount });
+  const categories: Category[] = [
+    { id: 'side', name: 'Side gig' },
+    { id: 'gig-pay', name: 'Gig pay', parentId: 'side' },
+    { id: 'gig-costs', name: 'Gig costs', parentId: 'side' },
+    { id: 'home', name: 'Home' },
+    { id: 'excluded', name: 'Excluded' },
+    { id: 'cc', name: 'Card payments', parentId: 'excluded' },
+  ];
+  const cats = (m: Record<string, string>) => new Map(Object.entries(m).map(([k, v]) => [k, { categoryId: v, source: 'rule' as const }]));
+
+  it('puts net-positive top-level categories on the income side and net-negative ones on the spending side', () => {
+    const f = buildFlows(
+      [tx('1', 1000), tx('2', -200), tx('3', -300), tx('4', 25), tx('5', -999)],
+      cats({ 1: 'gig-pay', 2: 'gig-costs', 3: 'home', 4: 'home', 5: 'cc' }),
+      categories,
+    );
+    expect(f.income).toBe(1000);
+    expect(f.expenses).toBe(275);
+    expect(f.transferCount).toBe(1);
+    expect(f.totals.find((t) => t.category.id === 'side')).toMatchObject({ side: 'in', total: 1000 });
+    expect(f.totals.find((t) => t.category.id === 'gig-costs')).toMatchObject({ side: 'in', total: -200 });
+    expect(f.totals.find((t) => t.category.id === 'home')).toMatchObject({ side: 'out', total: 275 });
+    expect(f.links.find((l) => l.source === 'in:side')).toMatchObject({ target: '__hub', value: 1000 });
+    expect(f.links.find((l) => l.target === 'out:home')).toMatchObject({ source: '__hub', value: 275 });
+    expect(f.nodes.some((n) => n.id.endsWith(':cc'))).toBe(false);
+  });
+
+  it('moves a category to the other side when its net flips', () => {
+    const f = buildFlows([tx('1', 100), tx('2', -400)], cats({ 1: 'gig-pay', 2: 'gig-costs' }), categories);
+    expect(f.totals.find((t) => t.category.id === 'side')).toMatchObject({ side: 'out', total: 400 });
+    expect(f.links.find((l) => l.target === 'out:side')).toMatchObject({ source: '__hub', value: 400 });
+    expect(f.income).toBe(0);
+    expect(f.net).toBe(-400);
+  });
+
+  it('uses the side for month-by-month values', () => {
+    expect(monthlySeries([tx('1', 1000), tx('2', -200)], cats({ 1: 'gig-pay', 2: 'gig-costs' }), categories, { kind: 'category', categoryId: 'side' })).toEqual([
+      { month: '2025-01', value: 1000 },
+    ]);
+    expect(monthlySeries([tx('3', -300)], cats({ 3: 'home' }), categories, { kind: 'category', categoryId: 'home' })).toEqual([{ month: '2025-01', value: 300 }]);
   });
 });
 
@@ -371,10 +432,10 @@ describe('averageMonthlyExpenses', () => {
   it('averages the Expenses category over the last 12 months of data', async () => {
     const { averageMonthlyExpenses } = await import('./flows');
     const categories = [
-      { id: 'expenses', name: 'Expenses', kind: 'expense' },
-      { id: 'food', name: 'Food', kind: 'expense', parentId: 'expenses' },
-      { id: 'taxes', name: 'Taxes', kind: 'expense' },
-      { id: 'pay', name: 'Pay', kind: 'income' },
+      { id: 'expenses', name: 'Expenses' },
+      { id: 'food', name: 'Food', parentId: 'expenses' },
+      { id: 'taxes', name: 'Taxes' },
+      { id: 'pay', name: 'Pay' },
     ] as never[];
     const txs = [
       { id: 'old', date: '2024-12-15', amount: -9999 },
@@ -400,7 +461,7 @@ describe('backup export/import', () => {
     const s = emptyState();
     s.accounts = [{ id: 'acct-1', name: 'Card', type: 'credit' }];
     s.transactions = [{ id: 'tx-1', accountId: 'acct-1', date: '2026-01-02', description: 'Daycare', amount: -500 }];
-    s.categories = [...s.categories, { id: 'cat-child', name: 'Childcare', kind: 'expense' }];
+    s.categories = [...s.categories, { id: 'cat-child', name: 'Childcare' }];
     s.rules = [{ id: 'r-child', pattern: 'daycare', categoryId: 'cat-child' }, ...s.rules];
     s.mappings = { sig: { headerRow: 0, date: 0, description: [1], amount: 2, debit: -1, credit: -1, invert: false } };
     return s;
@@ -450,7 +511,7 @@ describe('backup export/import', () => {
 
   it('merges without duplicating, matching categories by name and keeping current rule priority', () => {
     const current = emptyState();
-    current.categories.push({ id: 'cat-mine', name: 'childcare', kind: 'expense' });
+    current.categories.push({ id: 'cat-mine', name: 'childcare' });
     current.rules = [{ id: 'r-0', pattern: 'nanny', categoryId: 'cat-mine' }, ...current.rules];
     const b = parseBackup(JSON.stringify(createBackup(withData())));
     const { state, added } = restoreBackup(current, b, 'merge');
@@ -467,22 +528,44 @@ describe('backup with nested categories and overrides', () => {
   it('keeps parents and per-transaction categories, remapping them on merge', () => {
     const src = emptyState();
     src.accounts = [{ id: 'a1', name: 'Card', type: 'credit' }];
-    src.categories = [...src.categories, { id: 'kids', name: 'Kids', kind: 'expense', parentId: 'expenses' }, { id: 'camp', name: 'Camp', kind: 'expense', parentId: 'kids' }];
+    src.categories = [...src.categories, { id: 'kids', name: 'Kids', parentId: 'expenses' }, { id: 'camp', name: 'Camp', parentId: 'kids' }];
     src.transactions = [{ id: 't1', accountId: 'a1', date: '2026-03-01', description: 'Camp', amount: -200, override: 'camp' }];
     const b = parseBackup(JSON.stringify(createBackup(src)));
     expect(restoreBackup(emptyState(), b, 'replace').state.categories).toEqual(src.categories);
 
     const current = emptyState();
-    current.categories.push({ id: 'my-kids', name: 'kids', kind: 'expense' });
+    current.categories.push({ id: 'my-kids', name: 'kids' });
     const { state } = restoreBackup(current, b, 'merge');
     expect(state.categories.find((c) => c.id === 'camp')?.parentId).toBe('my-kids');
     expect(state.transactions[0].override).toBe('camp');
   });
 
   it('groups expenses under a parent when importing a backup from before nesting', () => {
-    const old = { version: 1, accounts: [], transactions: [], categories: DEFAULT_CATEGORIES.filter((c) => c.id !== 'expenses').map(({ parentId: _p, ...c }) => c) };
+    const old = { version: 1, accounts: [], transactions: [], categories: LEGACY_V1_CATEGORIES };
     const b = parseBackup(JSON.stringify(old));
     expect(b.categories.find((c) => c.id === 'groceries')?.parentId).toBe('expenses');
+    expect(b.categories.find((c) => c.id === 'transfer')?.parentId).toBe('excluded');
+  });
+
+  it('replaces kinds with the Excluded parent when importing a version 2 backup', () => {
+    const v2 = {
+      version: 2,
+      accounts: [],
+      transactions: [],
+      categories: [
+        { id: 'pay', name: 'Pay', kind: 'income' },
+        { id: 'moves', name: 'Moves', kind: 'transfer' },
+        { id: 'cc', name: 'Card payments', kind: 'transfer', parentId: 'moves' },
+        { id: 'odd', name: 'Odd', kind: 'expense', parentId: 'pay' },
+      ],
+    };
+    const b = parseBackup(JSON.stringify(v2));
+    const byId = new Map(b.categories.map((c) => [c.id, c]));
+    expect(byId.get('moves')?.parentId).toBe('excluded');
+    expect(byId.get('cc')?.parentId).toBe('moves');
+    // A parent of another kind used to be ignored, so it's dropped rather than suddenly applied.
+    expect(byId.get('odd')?.parentId).toBeUndefined();
+    expect(byId.get('pay')).toEqual({ id: 'pay', name: 'Pay' });
   });
 });
 
