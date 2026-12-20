@@ -71,7 +71,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
 
   return (
     <div className="dashboard">
-      <div className="filters" role="group" aria-label="Filters">
+      <div className="filters compact" role="group" aria-label="Filters">
         <label className="field">
           <span>Date range</span>
           <Select value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)}>
@@ -114,16 +114,15 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
             ))}
           </fieldset>
         )}
+        {uncatCount > 0 && (
+          <div className="uncat-note" role="status">
+            {uncatCount} uncategorized ·{' '}
+            <button className="link-btn" onClick={() => onShowTransactions({ categoryId: UNCAT_FILTER, from: range.from, to: range.to })}>
+              Review
+            </button>
+          </div>
+        )}
       </div>
-
-      {uncatCount > 0 && (
-        <div className="banner info">
-          {uncatCount} transaction{uncatCount === 1 ? ' is' : 's are'} uncategorized in this range.{' '}
-          <button className="link-btn" onClick={() => onShowTransactions({ categoryId: UNCAT_FILTER, from: range.from, to: range.to })}>
-            Review and tag them
-          </button>
-        </div>
-      )}
 
       <section className="card">
         <div className="card-head">
