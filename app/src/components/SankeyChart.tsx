@@ -28,7 +28,9 @@ export interface SankeySelection {
 /** Space between a node's bar and its label, and after the label, inside its column. */
 const LABEL_PAD = 8;
 /** Smallest gap between columns, for the ribbons. */
-const MIN_COLUMN_GAP = 48;
+const MIN_COLUMN_GAP = 40;
+/** Narrowest a label may be squeezed before the chart scrolls instead. */
+const MIN_LABEL = 44;
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Rendered width of `text` in the page's font, at the given size and weight. */
@@ -140,7 +142,7 @@ function layoutFlows(
   const xStart = new Map<number, number>();
   let xCursor = 0;
   for (const c of colKeys) {
-    xStart.set(c, Math.round(xCursor));
+    xStart.set(c, Math.floor(xCursor));
     xCursor += wOf(c) + gap;
   }
   const xOf = (col: number) => xStart.get(col) ?? 0;
@@ -199,7 +201,7 @@ function layoutFlows(
     stack(laid.filter((l) => l.source === n), 'y0', (l) => l.target as N);
     stack(laid.filter((l) => l.target === n), 'y1', (l) => l.source as N);
   }
-  return { nodes: [...placed.values()], links: laid, width: Math.max(width, Math.ceil(xCursor - gap)) };
+  return { nodes: [...placed.values()], links: laid, width: xCursor - gap <= width + 1 ? width : Math.ceil(xCursor - gap) };
 }
 
 /**
@@ -227,7 +229,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(640, Math.floor(entry.contentRect.width))));
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(320, Math.floor(entry.contentRect.width))));
     ro.observe(el);
     // Room left on screen for the chart once the card is scrolled to sit just
     // under the sticky top bar: the window, less the bar, the card's heading
@@ -255,28 +257,85 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   const height = Math.round(Math.max(MIN_HEIGHT, Math.min(avail, width * 0.6)));
   const spacing = useMemo(() => chooseSpacing(height - TOP - BOTTOM, busiest), [height, busiest]);
 
-  // Width of each column: its widest label, plus the bar and padding.
-  const colWidth = useMemo(() => {
+  // Width of each column: its widest label, plus the bar and padding. When
+  // that won't fit the screen, the widest columns are narrowed first and their
+  // labels shortened to fit (names with an ellipsis, then the percentage and
+  // finally the amount dropped).
+  const { colWidth, labels } = useMemo(() => {
     const inflow = new Map<string, number>();
     const outflow = new Map<string, number>();
     for (const l of links) {
       outflow.set(l.source, (outflow.get(l.source) ?? 0) + l.value);
       inflow.set(l.target, (inflow.get(l.target) ?? 0) + l.value);
     }
-    const labelWidth = (n: FlowNode) => {
-      const v = Math.max(inflow.get(n.id) ?? 0, outflow.get(n.id) ?? 0);
-      const name = textWidth(n.name, spacing.mode === 'two-line' ? 13 : 12, 600);
-      if (n.id === HUB_ID) return Math.max(name, textWidth(fmtMoney(v), 12, 400));
-      if (spacing.mode === 'one-line') return name + 6 + textWidth(fmtMoney(v), 11, 400);
-      return Math.max(name, textWidth(`${fmtMoney(v)} · ${income > 0 ? fmtPct(v / income) : '—'}`, 12, 400));
+    const valueOf = (n: FlowNode) => Math.max(inflow.get(n.id) ?? 0, outflow.get(n.id) ?? 0);
+    const nameSize = spacing.mode === 'two-line' ? 13 : 12;
+    const full = (n: FlowNode) => {
+      const v = valueOf(n);
+      if (n.id === HUB_ID || spacing.mode === 'one-line') return { name: n.name, value: fmtMoney(v) };
+      return { name: n.name, value: `${fmtMoney(v)} · ${income > 0 ? fmtPct(v / income) : '—'}` };
     };
-    const out = new Map<number, number>();
-    for (const n of nodes) {
-      const w = Math.ceil(NODE_WIDTH + LABEL_PAD * 2 + labelWidth(n));
-      out.set(n.column, Math.max(out.get(n.column) ?? 0, w));
+    const valueSize = (n: FlowNode) => (spacing.mode === 'one-line' && n.id !== HUB_ID ? 11 : 12);
+    const inline = (n: FlowNode) => spacing.mode === 'one-line' && n.id !== HUB_ID;
+    const widthOf = (n: FlowNode, l: { name: string; value: string }) => {
+      const nw = textWidth(l.name, nameSize, 600);
+      const vw = l.value ? textWidth(l.value, valueSize(n), 400) : 0;
+      return inline(n) ? nw + (l.value ? 6 + vw : 0) : Math.max(nw, vw);
+    };
+
+    // Natural label width per column, then cap the widest so everything fits.
+    const natural = new Map<number, number>();
+    for (const n of nodes) natural.set(n.column, Math.max(natural.get(n.column) ?? 0, widthOf(n, full(n))));
+    const cols = [...natural.keys()];
+    const chrome = NODE_WIDTH + LABEL_PAD * 2;
+    const room = width - (cols.length - 1) * MIN_COLUMN_GAP - cols.length * chrome;
+    let cap = Infinity;
+    const sorted = [...natural.values()].sort((x, y) => x - y);
+    if (sorted.reduce((x, y) => x + y, 0) > room) {
+      let left = Math.max(0, room);
+      for (let i = 0; i < sorted.length; i++) {
+        const share = left / (sorted.length - i);
+        if (sorted[i] > share) {
+          cap = Math.max(MIN_LABEL, share);
+          break;
+        }
+        left -= sorted[i];
+      }
     }
-    return out;
-  }, [nodes, links, income, spacing.mode]);
+
+    const fit = (text: string, size: number, weight: number, max: number) => {
+      if (textWidth(text, size, weight) <= max) return text;
+      let lo = 0;
+      let hi = text.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (textWidth(text.slice(0, mid).trimEnd() + '…', size, weight) <= max) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo > 0 ? text.slice(0, lo).trimEnd() + '…' : '';
+    };
+    const labels = new Map<string, { name: string; value: string; truncated: boolean }>();
+    const colWidth = new Map<number, number>();
+    for (const n of nodes) {
+      const max = Math.min(natural.get(n.column) ?? 0, cap);
+      colWidth.set(n.column, Math.floor(chrome + max));
+      let l = full(n);
+      if (widthOf(n, l) > max && !inline(n) && n.id !== HUB_ID) l = { ...l, value: fmtMoney(valueOf(n)) };
+      if (inline(n)) {
+        const vw = textWidth(l.value, 11, 400);
+        if (widthOf(n, l) > max) {
+          const nameRoom = max - 6 - vw;
+          l = nameRoom >= textWidth('Abc…', 12, 600)
+            ? { ...l, name: fit(l.name, 12, 600, nameRoom) }
+            : { name: fit(l.name, 12, 600, max), value: '' };
+        }
+      } else {
+        l = { name: fit(l.name, nameSize, 600, max), value: fit(l.value, 12, 400, max) };
+      }
+      labels.set(n.id, { ...l, truncated: l.name !== n.name || l.value !== full(n).value });
+    }
+    return { colWidth, labels };
+  }, [nodes, links, income, spacing.mode, width]);
 
   const layout = useMemo(
     () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, colWidth) : null),
@@ -320,6 +379,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
             const cy = (y0 + y1) / 2;
             const labelX = x0 + NODE_WIDTH + LABEL_PAD;
+            const label = labels.get(n.id) ?? { name: n.name, value: '', truncated: false };
             return (
               <g
                 key={n.id}
@@ -335,6 +395,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                   }
                 }}
               >
+                {label.truncated && <title>{`${n.name}: ${fmtMoney(n.value ?? 0)} · ${pctOfIncome(n.value ?? 0)}`}</title>}
                 {/* Generous invisible hit target around the node bar */}
                 <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
                 {/* The node spans its column: a tinted block holding the label, with the solid bar at its left edge. */}
@@ -343,20 +404,20 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                 {isHub ? (
                   <text x={labelX} y={cy} className="label">
                     <tspan className="name" x={labelX} dy="-0.2em">
-                      {n.name}
+                      {label.name}
                     </tspan>
                     <tspan className="value" x={labelX} dy="1.25em">
-                      {fmtMoney(n.value ?? 0)}
+                      {label.value}
                     </tspan>
                   </text>
                 ) : (
                   spacing.mode === 'two-line' ? (
                     <text x={labelX} y={cy} className="label">
                       <tspan className="name" x={labelX} dy="-0.2em">
-                        {n.name}
+                        {label.name}
                       </tspan>
                       <tspan className="value" x={labelX} dy="1.25em">
-                        {fmtMoney(n.value ?? 0)} · {pctOfIncome(n.value ?? 0)}
+                        {label.value}
                       </tspan>
                     </text>
                   ) : (
@@ -364,10 +425,12 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                     // nodes go unlabelled; their aria-label still names them.
                     Math.max(spacing.slot, y1 - y0) >= 12 && (
                       <text x={labelX} y={cy} dy="0.35em" className="label compact">
-                        <tspan className="name">{n.name}</tspan>
-                        <tspan className="value" dx={6}>
-                          {fmtMoney(n.value ?? 0)}
-                        </tspan>
+                        <tspan className="name">{label.name}</tspan>
+                        {label.value && (
+                          <tspan className="value" dx={6}>
+                            {label.value}
+                          </tspan>
+                        )}
                       </text>
                     )
                   )
