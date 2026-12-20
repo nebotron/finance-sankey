@@ -25,9 +25,10 @@ export interface SankeySelection {
   group: FlowGroup;
 }
 
-/** Bounds for the room kept either side of the chart for the outer columns' labels. */
-const MIN_GUTTER = 90;
-const MAX_GUTTER = 260;
+/** Space between a node's bar and its label, and after the label, inside its column. */
+const LABEL_PAD = 8;
+/** Smallest gap between columns, for the ribbons. */
+const MIN_COLUMN_GAP = 48;
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Rendered width of `text` in the page's font, at the given size and weight. */
@@ -102,7 +103,7 @@ function layoutFlows(
   width: number,
   height: number,
   sp: Spacing,
-  gutter: { left: number; right: number },
+  colWidth: Map<number, number>,
 ) {
   const inflow = new Map<string, number>();
   const outflow = new Map<string, number>();
@@ -130,10 +131,19 @@ function layoutFlows(
     innerH,
     sp,
   );
-  const minCol = colKeys[0] ?? 0;
-  const maxCol = colKeys[colKeys.length - 1] ?? 0;
-  const step = maxCol > minCol ? (width - gutter.left - gutter.right - NODE_WIDTH) / (maxCol - minCol) : 0;
-  const xOf = (col: number) => Math.round(gutter.left + (col - minCol) * step);
+  // Each column is as wide as its widest label (plus the bar), so labels sit
+  // inside their column and never over a ribbon; the rest is shared out as
+  // equal gaps for the ribbons.
+  const wOf = (col: number) => colWidth.get(col) ?? NODE_WIDTH;
+  const used = colKeys.reduce((a, c) => a + wOf(c), 0);
+  const gap = colKeys.length > 1 ? Math.max(MIN_COLUMN_GAP, (width - used) / (colKeys.length - 1)) : 0;
+  const xStart = new Map<number, number>();
+  let xCursor = 0;
+  for (const c of colKeys) {
+    xStart.set(c, Math.round(xCursor));
+    xCursor += wOf(c) + gap;
+  }
+  const xOf = (col: number) => xStart.get(col) ?? 0;
 
   const placed = new Map<string, N>();
   // Columns nearest the hub first, so parents are placed before their children.
@@ -169,7 +179,7 @@ function layoutFlows(
     }
     slots.forEach((s, i) => {
       const y0 = tops[i] + (s.slot - s.h) / 2;
-      placed.set(s.n.id, { ...s.n, value: valueOf(s.n.id), x0, x1: x0 + NODE_WIDTH, y0, y1: y0 + s.h } as N);
+      placed.set(s.n.id, { ...s.n, value: valueOf(s.n.id), x0, x1: x0 + wOf(col), y0, y1: y0 + s.h } as N);
     });
   }
 
@@ -189,7 +199,7 @@ function layoutFlows(
     stack(laid.filter((l) => l.source === n), 'y0', (l) => l.target as N);
     stack(laid.filter((l) => l.target === n), 'y1', (l) => l.source as N);
   }
-  return { nodes: [...placed.values()], links: laid };
+  return { nodes: [...placed.values()], links: laid, width: Math.max(width, Math.ceil(xCursor - gap)) };
 }
 
 /**
@@ -245,8 +255,8 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   const height = Math.round(Math.max(MIN_HEIGHT, Math.min(avail, width * 0.6)));
   const spacing = useMemo(() => chooseSpacing(height - TOP - BOTTOM, busiest), [height, busiest]);
 
-  // Keep just enough room either side for the outermost columns' labels.
-  const gutter = useMemo(() => {
+  // Width of each column: its widest label, plus the bar and padding.
+  const colWidth = useMemo(() => {
     const inflow = new Map<string, number>();
     const outflow = new Map<string, number>();
     for (const l of links) {
@@ -256,20 +266,21 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
     const labelWidth = (n: FlowNode) => {
       const v = Math.max(inflow.get(n.id) ?? 0, outflow.get(n.id) ?? 0);
       const name = textWidth(n.name, spacing.mode === 'two-line' ? 13 : 12, 600);
+      if (n.id === HUB_ID) return Math.max(name, textWidth(fmtMoney(v), 12, 400));
       if (spacing.mode === 'one-line') return name + 6 + textWidth(fmtMoney(v), 11, 400);
       return Math.max(name, textWidth(`${fmtMoney(v)} · ${income > 0 ? fmtPct(v / income) : '—'}`, 12, 400));
     };
-    const cols = nodes.map((n) => n.column);
-    const side = (col: number) =>
-      Math.round(
-        Math.min(MAX_GUTTER, Math.max(MIN_GUTTER, ...nodes.filter((n) => n.column === col).map(labelWidth)) + 16),
-      );
-    return { left: side(Math.min(0, ...cols)), right: side(Math.max(0, ...cols)) };
+    const out = new Map<number, number>();
+    for (const n of nodes) {
+      const w = Math.ceil(NODE_WIDTH + LABEL_PAD * 2 + labelWidth(n));
+      out.set(n.column, Math.max(out.get(n.column) ?? 0, w));
+    }
+    return out;
   }, [nodes, links, income, spacing.mode]);
 
   const layout = useMemo(
-    () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, gutter) : null),
-    [nodes, links, width, height, spacing, gutter],
+    () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, colWidth) : null),
+    [nodes, links, width, height, spacing, colWidth],
   );
 
   if (!layout) return null;
@@ -277,7 +288,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
 
   return (
     <div className="sankey-wrap" ref={wrapRef}>
-      <svg width={width} height={height} role="img" aria-label="Sankey diagram of income flowing into spending categories and savings">
+      <svg width={layout.width} height={height} role="img" aria-label="Sankey diagram of income flowing into spending categories and savings">
         <g className="links">
           {layout.links.map((l: L) => {
             const s = l.source as N;
@@ -305,11 +316,10 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const y0 = n.y0 ?? 0;
             const y1 = n.y1 ?? 0;
             const isHub = n.id === HUB_ID;
-            const isLeft = n.column < 0;
             const clickable = !!onSelect;
             const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
             const cy = (y0 + y1) / 2;
-            const labelX = isLeft ? x0 - 8 : x1 + 8;
+            const labelX = x0 + NODE_WIDTH + LABEL_PAD;
             return (
               <g
                 key={n.id}
@@ -327,17 +337,21 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
               >
                 {/* Generous invisible hit target around the node bar */}
                 <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
-                <rect className="bar" x={x0} y={y0} width={x1 - x0} height={Math.max(2, y1 - y0)} rx={2} />
+                {/* The node spans its column: a tinted block holding the label, with the solid bar at its left edge. */}
+                <rect className="block" x={x0} y={y0} width={x1 - x0} height={Math.max(2, y1 - y0)} rx={2} />
+                <rect className="bar" x={x0} y={y0} width={NODE_WIDTH} height={Math.max(2, y1 - y0)} rx={2} />
                 {isHub ? (
-                  <text x={(x0 + x1) / 2} y={y0 - 10} textAnchor="middle" className="label">
-                    <tspan className="name">{n.name}</tspan>
-                    <tspan className="value" dx={6}>
+                  <text x={labelX} y={cy} className="label">
+                    <tspan className="name" x={labelX} dy="-0.2em">
+                      {n.name}
+                    </tspan>
+                    <tspan className="value" x={labelX} dy="1.25em">
                       {fmtMoney(n.value ?? 0)}
                     </tspan>
                   </text>
                 ) : (
                   spacing.mode === 'two-line' ? (
-                    <text x={labelX} y={cy} textAnchor={isLeft ? 'end' : 'start'} className="label">
+                    <text x={labelX} y={cy} className="label">
                       <tspan className="name" x={labelX} dy="-0.2em">
                         {n.name}
                       </tspan>
@@ -349,7 +363,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                     // When space is too tight even for one line, the smallest
                     // nodes go unlabelled; their aria-label still names them.
                     Math.max(spacing.slot, y1 - y0) >= 12 && (
-                      <text x={labelX} y={cy} dy="0.35em" textAnchor={isLeft ? 'end' : 'start'} className="label compact">
+                      <text x={labelX} y={cy} dy="0.35em" className="label compact">
                         <tspan className="name">{n.name}</tspan>
                         <tspan className="value" dx={6}>
                           {fmtMoney(n.value ?? 0)}
