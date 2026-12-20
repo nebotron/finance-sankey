@@ -150,7 +150,14 @@ function layoutFlows(
   const placed = new Map<string, N>();
   // Columns nearest the hub first, so parents are placed before their children.
   for (const col of [...colKeys].sort((a, b) => Math.abs(a) - Math.abs(b))) {
-    const list = columns.get(col)!;
+    let list = columns.get(col)!;
+    if (Math.abs(col) > 1) {
+      // Keep each parent's children together, in the order their parents sit in
+      // the column before, so ribbons don't cross (e.g. "Saved" is drawn last in
+      // its column, so what's nested under it goes last here too).
+      const parentY = (n: FlowNode) => placed.get(parentOf.get(n.id) ?? '')?.y0 ?? Infinity;
+      list = list.map((n, i) => ({ n, i })).sort((a, b) => parentY(a.n) - parentY(b.n) || a.i - b.i).map((e) => e.n);
+    }
     const x0 = xOf(col);
     const slots = list.map((n) => {
       const h = valueOf(n.id) * ky;
