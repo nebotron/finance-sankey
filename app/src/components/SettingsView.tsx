@@ -5,6 +5,7 @@ import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, emptyState, uid } from '../lib/defaults';
 import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
+import { mergeCategories, mergeError } from '../lib/merge';
 import { BackupPanel } from './BackupPanel';
 import { CategoryOptions } from './CategorySelect';
 
@@ -71,6 +72,9 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
   const tree = useMemo(() => categoryTree(state.categories), [state.categories]);
   const parents = useMemo(() => resolveParents(state.categories), [state.categories]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [mergeFrom, setMergeFrom] = useState('');
+  const [mergeTo, setMergeTo] = useState('');
+  const [mergeMsg, setMergeMsg] = useState<string | null>(null);
 
   const txCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -97,6 +101,30 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         return rest;
       }),
     }));
+  };
+
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  const mergeProblem = mergeFrom || mergeTo ? mergeError(state, mergeFrom, mergeTo) : null;
+  const runMerge = () => {
+    if (mergeError(state, mergeFrom, mergeTo)) return;
+    const from = state.categories.find((c) => c.id === mergeFrom)!;
+    const to = state.categories.find((c) => c.id === mergeTo)!;
+    const { summary } = mergeCategories(state, mergeFrom, mergeTo);
+    const lines = [
+      `Merge "${from.name}" into "${to.name}"?`,
+      '',
+      `• ${plural(summary.rules, 'rule')} will point at "${to.name}"` +
+        (summary.duplicateRules ? ` (${plural(summary.duplicateRules, 'duplicate')} removed)` : ''),
+      `• ${plural(summary.overrides, 'transaction')} labeled "${from.name}" by hand will be labeled "${to.name}"`,
+    ];
+    if (summary.children) lines.push(`• ${plural(summary.children, 'category', 'categories')} nested under "${from.name}" will move under "${to.name}"`);
+    lines.push('', `"${from.name}" will then be deleted.`);
+    if (!confirm(lines.join('\n'))) return;
+    update((s) => mergeCategories(s, mergeFrom, mergeTo).state);
+    setMergeFrom('');
+    setMergeTo('');
+    setMergeMsg(`Merged "${from.name}" into "${to.name}".`);
   };
 
   const setParent = (id: string, parentId: string) =>
@@ -234,6 +262,53 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             ))}
           </tbody>
         </table>
+
+        <h3>Merge categories</h3>
+        <p className="muted">
+          Folds one category into another: its rules, the transactions you labeled with it by hand and any categories nested under it all
+          move to the category you merge into, and then it is deleted.
+        </p>
+        <div className="filters">
+          <label className="field">
+            <span>Merge</span>
+            <Select
+              value={mergeFrom}
+              onChange={(e) => {
+                setMergeFrom(e.target.value);
+                setMergeMsg(null);
+              }}
+            >
+              <option value="">Choose a category…</option>
+              {tree.map(({ category: c, depth }) => (
+                <option key={c.id} value={c.id} disabled={BUILTIN_CATEGORY_IDS.has(c.id)}>
+                  {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="field">
+            <span>Into</span>
+            <Select
+              value={mergeTo}
+              onChange={(e) => {
+                setMergeTo(e.target.value);
+                setMergeMsg(null);
+              }}
+            >
+              <option value="">Choose a category…</option>
+              {tree.map(({ category: c, depth }) => (
+                <option key={c.id} value={c.id} disabled={c.id === mergeFrom}>
+                  {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <button className="primary" disabled={!mergeFrom || !mergeTo || !!mergeProblem} onClick={runMerge}>
+            Merge…
+          </button>
+        </div>
+        {mergeFrom && mergeTo && mergeProblem && <div className="small danger">{mergeProblem}</div>}
+        {mergeMsg && <div className="banner info" role="status">{mergeMsg}</div>}
       </section>
 
       <section className="card">

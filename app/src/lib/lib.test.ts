@@ -651,3 +651,73 @@ describe('transaction notes', () => {
     expect(parseBackup(JSON.stringify(createBackup({ ...state, transactions: [tx({ note: 7 }) as unknown as Transaction] }))).transactions).toHaveLength(0);
   });
 });
+
+import { mergeCategories, mergeError } from './merge';
+import { UNCAT_EXPENSE } from './defaults';
+
+describe('mergeCategories', () => {
+  const base = (): AppState => ({
+    ...emptyState(),
+    categories: [
+      { id: 'food', name: 'Food' },
+      { id: 'dining', name: 'Dining' },
+      { id: 'cafes', name: 'Cafes', parentId: 'dining' },
+      { id: 'bars', name: 'Bars', parentId: 'dining' },
+      { id: 'salary', name: 'Salary' },
+      { id: UNCAT_EXPENSE, name: 'Uncategorized' },
+    ],
+    rules: [
+      { id: 'r1', pattern: 'CHIPOTLE', categoryId: 'food' },
+      { id: 'r2', pattern: 'chipotle', categoryId: 'dining' },
+      { id: 'r3', pattern: 'SWEETGREEN', categoryId: 'dining' },
+      { id: 'r4', pattern: 'PAYROLL', categoryId: 'salary' },
+    ],
+    transactions: [
+      { id: 't1', accountId: 'a', date: '2025-01-01', description: 'X', amount: -5, override: 'dining' },
+      { id: 't2', accountId: 'a', date: '2025-01-02', description: 'Y', amount: -6, override: 'salary' },
+      { id: 't3', accountId: 'a', date: '2025-01-03', description: 'Z', amount: -7 },
+    ],
+  });
+
+  it('retargets rules, overrides and children, then deletes the source', () => {
+    const { state, summary } = mergeCategories(base(), 'dining', 'food');
+    expect(state.categories.map((c) => c.id)).not.toContain('dining');
+    expect(state.rules.map((r) => [r.id, r.categoryId])).toEqual([
+      ['r1', 'food'],
+      ['r3', 'food'],
+      ['r4', 'salary'],
+    ]);
+    expect(state.transactions.map((t) => t.override)).toEqual(['food', 'salary', undefined]);
+    expect(state.categories.find((c) => c.id === 'cafes')?.parentId).toBe('food');
+    expect(state.categories.find((c) => c.id === 'bars')?.parentId).toBe('food');
+    expect(summary).toEqual({ rules: 2, duplicateRules: 1, overrides: 1, children: 2 });
+  });
+
+  it('keeps the earlier of two rules the merge makes identical', () => {
+    const s = base();
+    s.rules = [s.rules[1], s.rules[0]]; // dining rule first, then the food rule
+    const { state } = mergeCategories(s, 'dining', 'food');
+    expect(state.rules.map((r) => r.id)).toEqual(['r2']);
+  });
+
+  it('lets a child take its parent’s place when merged into', () => {
+    const { state } = mergeCategories(base(), 'dining', 'cafes');
+    expect(state.categories.find((c) => c.id === 'cafes')?.parentId).toBeUndefined();
+    expect(state.categories.find((c) => c.id === 'bars')?.parentId).toBe('cafes');
+    expect(resolveParents(state.categories).get('bars')).toBe('cafes');
+  });
+
+  it('moves children under any target, wherever it sits in the diagram', () => {
+    const { state } = mergeCategories(base(), 'dining', 'salary');
+    expect(state.categories.find((c) => c.id === 'cafes')?.parentId).toBe('salary');
+    expect(state.rules.filter((r) => r.categoryId === 'salary')).toHaveLength(3);
+  });
+
+  it('refuses invalid merges and leaves state unchanged', () => {
+    const s = base();
+    expect(mergeError(s, 'food', 'food')).toBeTruthy();
+    expect(mergeError(s, UNCAT_EXPENSE, 'food')).toBeTruthy();
+    expect(mergeError(s, 'food', UNCAT_EXPENSE)).toBeNull();
+    expect(mergeCategories(s, UNCAT_EXPENSE, 'food').state).toBe(s);
+  });
+});
