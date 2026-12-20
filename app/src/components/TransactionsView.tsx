@@ -1,7 +1,9 @@
+import { Select, Input } from './Findable';
 import { useMemo, useRef, useState } from 'react';
-import type { AppState, RuleDirection, Transaction } from '../types';
+import type { AppState, Transaction } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
+import { normalizePattern } from '../lib/categorize';
 import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect, categoryCreator } from './CategorySelect';
@@ -48,7 +50,6 @@ const isSort = (v: unknown): v is { key: SortKey; dir: SortDir } =>
 export function TransactionsView({ state, categorized, matchedTransfers, update, filter, setFilter }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const [ruleCategory, setRuleCategory] = useState('');
-  const [ruleDirection, setRuleDirection] = useState<RuleDirection>('any');
   const [clearOverrides, setClearOverrides] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
   const [sort, setSort] = usePersistentState<{ key: SortKey; dir: SortDir }>('tx-sort', { key: 'date', dir: 'desc' }, isSort);
@@ -57,7 +58,6 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
   /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */
   const startRuleFrom = (tx: Transaction) => {
     setFilter({ ...filter, search: suggestPattern(tx.description) });
-    setRuleDirection('any');
     setLimit(PAGE);
     requestAnimationFrame(() => {
       retagRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -84,11 +84,6 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
     [state.transactions, needle, filter.accountId, categorized, accounts, categories],
   );
 
-  // Description substring matches: rules match on the description only, so this is what a new rule would capture.
-  const descMatches = useMemo(
-    () => (needle ? searchMatches.filter((t) => t.description.toLowerCase().includes(needle)) : searchMatches),
-    [searchMatches, needle],
-  );
 
   // Filtering by a parent category includes everything nested under it.
   const filterIds = useMemo(
@@ -132,9 +127,10 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
     );
   };
 
+  // A rule is a plain substring match over every transaction, whatever account is filtered.
   const ruleMatches = useMemo(
-    () => (ruleDirection === 'any' ? descMatches : descMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
-    [descMatches, ruleDirection],
+    () => (needle ? state.transactions.filter((t) => t.description.toLowerCase().includes(needle)) : []),
+    [state.transactions, needle],
   );
   const overriddenMatches = ruleMatches.filter((t) => t.override).length;
   const total = rows.reduce((a, t) => a + t.amount, 0);
@@ -173,10 +169,8 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
       rules: [
         {
           id: uid('rule'),
-          pattern: filter.search.trim(),
+          pattern: normalizePattern(filter.search.trim()),
           categoryId: ruleCategory,
-          scope: filter.accountId ? `acct:${filter.accountId}` : 'any',
-          direction: ruleDirection,
         },
         ...s.rules,
       ],
@@ -200,7 +194,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
       <div className="filters">
         <label className="field grow">
           <span>Search</span>
-          <input
+          <Input
             type="search"
             placeholder="description, note, date, amount…"
             value={filter.search}
@@ -225,19 +219,19 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         </label>
         <label className="field">
           <span>Account</span>
-          <select value={filter.accountId} onChange={(e) => setFilter({ ...filter, accountId: e.target.value })}>
+          <Select value={filter.accountId} onChange={(e) => setFilter({ ...filter, accountId: e.target.value })}>
             <option value="">All accounts</option>
             {state.accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="field checkbox-field" title="Two transactions up to 4 days apart with equal and opposite amounts, e.g. a card payment and its receipt">
           <span>Matched transfers</span>
           <span className="checkbox-row">
-            <input
+            <Input
               type="checkbox"
               checked={!!filter.showMatched}
               onChange={(e) => setFilter({ ...filter, showMatched: e.target.checked })}
@@ -263,11 +257,11 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         )}
       </div>
 
-      {needle && descMatches.length > 0 && (
+      {needle && ruleMatches.length > 0 && (
         <div className="retag card" ref={retagRef}>
           <div className="retag-text">
-            <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} with “{filter.search.trim()}” in the description
-            {filter.accountId ? ` in ${accounts.get(filter.accountId)?.name}` : ''}. Tag them all as
+            <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} with “{needle}” in the description
+            {filter.accountId ? ' (in any account)' : ''}. Tag them all as
           </div>
           <CategorySelect
             categories={state.categories}
@@ -276,17 +270,12 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
             extra={[{ value: '', label: 'Choose category…' }]}
             onCreate={categoryCreator(state.categories, update)}
           />
-          <select value={ruleDirection} onChange={(e) => setRuleDirection(e.target.value as RuleDirection)} aria-label="Direction">
-            <option value="any">money in or out</option>
-            <option value="out">money out only</option>
-            <option value="in">money in only</option>
-          </select>
           <button className="primary" disabled={!ruleCategory || !ruleMatches.length} onClick={createRule}>
             Create rule
           </button>
           {overriddenMatches > 0 && (
             <label className="inline-check">
-              <input type="checkbox" checked={clearOverrides} onChange={(e) => setClearOverrides(e.target.checked)} />
+              <Input type="checkbox" checked={clearOverrides} onChange={(e) => setClearOverrides(e.target.checked)} />
               also clear {overriddenMatches} category{overriddenMatches === 1 ? '' : ' choices'} set by hand
             </label>
           )}

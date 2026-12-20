@@ -1,5 +1,6 @@
 import { get, set, del } from 'idb-keyval';
 import type { AppState, Category } from '../types';
+import { normalizeRule } from './categorize';
 import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
 
 const KEY = 'finance-sankey/state-v1';
@@ -28,7 +29,7 @@ export function normalizeState(raw: unknown): AppState {
         })
       : [],
     categories: Array.isArray(s.categories) && s.categories.length ? s.categories : base.categories,
-    rules: Array.isArray(s.rules) ? s.rules : base.rules,
+    rules: Array.isArray(s.rules) ? s.rules.map(normalizeRule) : base.rules,
     mappings: s.mappings && typeof s.mappings === 'object' ? s.mappings : {},
     imports: Array.isArray(s.imports) ? s.imports : [],
   };

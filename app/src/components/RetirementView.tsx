@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { benchmarkStrategies, evaluatePlan, optimizeForRisk, VANGUARD, vanguardStrategy, withdrawalFraction, type PlanInputs, type PlanResult, type Strategy } from '../lib/retirement';
 import { MARKET_HISTORY } from '../lib/marketHistory';
@@ -111,7 +112,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
         <div className="filters" role="group" aria-label="Plan inputs">
           <label className="field">
             <span>Starting portfolio ($)</span>
-            <input
+            <Input
               inputMode="decimal"
               value={draft.initial}
               onChange={(e) => setDraft({ ...draft, initial: e.target.value })}
@@ -122,7 +123,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
           </label>
           <label className="field">
             <span>Years it must last</span>
-            <input
+            <Input
               type="number"
               min={2}
               max={60}
@@ -135,7 +136,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
           </label>
           <label className="field">
             <span>Risk (0 = median, 100 = 5th pct)</span>
-            <input
+            <Input
               type="number"
               min={0}
               max={100}
@@ -150,7 +151,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
           </label>
           <label className="field">
             <span>Annual fees (%)</span>
-            <input
+            <Input
               type="number"
               step={0.05}
               min={0}
@@ -220,7 +221,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
               <h2>Monthly income over time, in today's dollars</h2>
               <label className="field">
                 <span>Show a historical retirement starting in</span>
-                <select value={cohortYear} onChange={(e) => setCohortYear(e.target.value ? Number(e.target.value) : '')}>
+                <Select value={cohortYear} onChange={(e) => setCohortYear(e.target.value ? Number(e.target.value) : '')}>
                   <option value="">None</option>
                   {result.cohorts.map((c) => (
                     <option key={c.startYear} value={c.startYear}>
@@ -228,7 +229,7 @@ function RetirementPlanner({ expenses }: { expenses: { monthly: number; months: 
                       {c.wrapped ? ' (wraps)' : ''}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
             <FanChart bands={result.byYear} highlight={cohort?.monthly} highlightLabel={cohort ? `Retired in ${cohort.startYear}` : undefined} />

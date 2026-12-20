@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountType, AppState, ColumnMapping } from '../types';
 import type { Updater } from '../App';
@@ -139,7 +140,7 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
             addFiles(e.dataTransfer.files);
           }}
         >
-          <input
+          <Input
             type="file"
             accept=".csv,.tsv,.txt,text/csv,.pdf,application/pdf"
             multiple
@@ -284,31 +285,31 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           <legend>Account</legend>
           <label className="field">
             <span>Import into</span>
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               {state.accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({TYPE_LABEL[a.type]})
                 </option>
               ))}
               <option value="__new">+ New account…</option>
-            </select>
+            </Select>
           </label>
           {accountId === '__new' && (
             <>
               <label className="field">
                 <span>Account name</span>
-                <input value={newName} aria-invalid={newNameError ? true : undefined} onChange={(e) => setNewName(e.target.value)} />
+                <Input value={newName} aria-invalid={newNameError ? true : undefined} onChange={(e) => setNewName(e.target.value)} />
               </label>
               {newNameError && <div className="small danger">{newNameError}</div>}
               <label className="field">
                 <span>Type</span>
-                <select value={newType} onChange={(e) => setNewType(e.target.value as AccountType)}>
+                <Select value={newType} onChange={(e) => setNewType(e.target.value as AccountType)}>
                   {(Object.keys(TYPE_LABEL) as AccountType[]).map((t) => (
                     <option key={t} value={t}>
                       {TYPE_LABEL[t]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </>
           )}
@@ -318,13 +319,13 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           <legend>Columns</legend>
           <label className="field">
             <span>Header row</span>
-            <select value={mapping.headerRow} onChange={(e) => set({ headerRow: Number(e.target.value) })}>
+            <Select value={mapping.headerRow} onChange={(e) => set({ headerRow: Number(e.target.value) })}>
               {file.rows.slice(0, 25).map((r, i) => (
                 <option key={i} value={i}>
                   Row {i + 1}: {r.filter(Boolean).slice(0, 4).join(', ').slice(0, 60)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <ColSelect label="Date" value={mapping.date} options={colOptions} onChange={(v) => set({ date: v })} />
           <div className="field">
@@ -332,7 +333,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             <div className="checks">
               {colOptions.map((o) => (
                 <label key={o.i} className="chip">
-                  <input
+                  <Input
                     type="checkbox"
                     checked={mapping.description.includes(o.i)}
                     onChange={(e) =>
@@ -354,7 +355,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           <legend>Amounts</legend>
           <label className="field">
             <span>Format</span>
-            <select
+            <Select
               value={mapping.amount !== -1 ? 'single' : 'split'}
               onChange={(e) =>
                 e.target.value === 'single'
@@ -364,7 +365,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             >
               <option value="single">One signed amount column</option>
               <option value="split">Separate debit & credit columns</option>
-            </select>
+            </Select>
           </label>
           {mapping.amount !== -1 ? (
             <ColSelect label="Amount" value={mapping.amount} options={colOptions} onChange={(v) => set({ amount: v })} />
@@ -375,7 +376,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             </>
           )}
           <label className="inline-check">
-            <input type="checkbox" checked={mapping.invert} onChange={(e) => set({ invert: e.target.checked })} />
+            <Input type="checkbox" checked={mapping.invert} onChange={(e) => set({ invert: e.target.checked })} />
             Flip signs (use if purchases show as positive)
           </label>
           <p className="small muted">
@@ -439,14 +440,14 @@ function ColSelect({
   return (
     <label className="field">
       <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      <Select value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {(allowNone || value === -1) && <option value={-1}>— none —</option>}
         {options.map((o) => (
           <option key={o.i} value={o.i}>
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }

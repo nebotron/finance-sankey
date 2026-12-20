@@ -3,8 +3,8 @@ import { applyMapping, guessMapping, parseAmount, parseCsvText, parseDate, toTra
 import { categorize } from './categorize';
 import { buildFlows, monthKeys, monthlySeries, seriesTargetFor } from './flows';
 import { findMatchedTransfers } from './transfers';
-import { DEFAULT_CATEGORIES, defaultRules, UNCAT_EXPENSE } from './defaults';
-import type { Account, AppState, Rule, Transaction } from '../types';
+import { DEFAULT_CATEGORIES, defaultRules } from './defaults';
+import type { AppState, Rule, Transaction } from '../types';
 
 describe('parseAmount', () => {
   it.each([
@@ -69,30 +69,27 @@ describe('CSV mapping', () => {
 });
 
 describe('categorize', () => {
-  const accounts = new Map<string, Account>([
-    ['cc', { id: 'cc', name: 'Card', type: 'credit' }],
-    ['brk', { id: 'brk', name: 'Brokerage', type: 'investment' }],
-  ]);
   const tx = (description: string, amount: number, accountId = 'cc'): Transaction => ({ id: description, accountId, date: '2025-01-01', description, amount });
   const rules = defaultRules();
 
   it('uses first matching rule (specific before general)', () => {
-    expect(categorize(tx('UBER EATS 123', -20), rules, accounts).categoryId).toBe('restaurants');
-    expect(categorize(tx('UBER TRIP', -20), rules, accounts).categoryId).toBe('transport');
+    expect(categorize(tx('UBER EATS 123', -20), rules).categoryId).toBe('restaurants');
+    expect(categorize(tx('UBER TRIP', -20), rules).categoryId).toBe('transport');
   });
-  it('respects account-type scope', () => {
-    expect(categorize(tx('YOU BOUGHT VTI', -1000, 'brk'), rules, accounts).categoryId).toBe('investments');
-    expect(categorize(tx('SOLD OUT CONCERT', -80, 'cc'), rules, accounts).categoryId).toBe(UNCAT_EXPENSE);
+  it('matches a plain case-insensitive substring, regardless of account or direction', () => {
+    const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent' }];
+    expect(categorize(tx('VENMO', -100), r).categoryId).toBe('rent');
+    expect(categorize(tx('Paid via Venmo', 100, 'brk'), r).categoryId).toBe('rent');
+    expect(categorize(tx('YOU BOUGHT VTI', -1000, 'brk'), rules).categoryId).toBe('investments');
   });
-  it('respects direction', () => {
-    const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent', scope: 'any', direction: 'out' }];
-    expect(categorize(tx('VENMO', -100), r, accounts).categoryId).toBe('rent');
-    expect(categorize(tx('VENMO', 100), r, accounts).source).toBe('default');
+  it('lowercases rule patterns and drops old scope/direction fields when loading', () => {
+    const s = normalizeState({ rules: [{ id: 'r', pattern: 'Trader JOE', categoryId: 'groceries', scope: 'acct:x', direction: 'out' }] });
+    expect(s.rules).toEqual([{ id: 'r', pattern: 'trader joe', categoryId: 'groceries' }]);
   });
   it('lets a manual override beat every rule, unless its category is gone', () => {
-    const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent', scope: 'any', direction: 'any' }];
-    expect(categorize({ ...tx('VENMO', -100), override: 'travel' }, r, accounts)).toEqual({ categoryId: 'travel', source: 'override' });
-    expect(categorize({ ...tx('VENMO', -100), override: 'gone' }, r, accounts, new Set(['rent'])).categoryId).toBe('rent');
+    const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent' }];
+    expect(categorize({ ...tx('VENMO', -100), override: 'travel' }, r)).toEqual({ categoryId: 'travel', source: 'override' });
+    expect(categorize({ ...tx('VENMO', -100), override: 'gone' }, r, new Set(['rent'])).categoryId).toBe('rent');
   });
 });
 
@@ -396,7 +393,7 @@ describe('averageMonthlyExpenses', () => {
   });
 });
 
-import { createBackup, orphanedAccountRules, parseBackup, restoreBackup } from './backup';
+import { createBackup, parseBackup, restoreBackup } from './backup';
 
 describe('backup export/import', () => {
   const withData = (): AppState => {
@@ -404,7 +401,7 @@ describe('backup export/import', () => {
     s.accounts = [{ id: 'acct-1', name: 'Card', type: 'credit' }];
     s.transactions = [{ id: 'tx-1', accountId: 'acct-1', date: '2026-01-02', description: 'Daycare', amount: -500 }];
     s.categories = [...s.categories, { id: 'cat-child', name: 'Childcare', kind: 'expense' }];
-    s.rules = [{ id: 'r-child', pattern: 'daycare', categoryId: 'cat-child', scope: 'acct:acct-1', direction: 'out' }, ...s.rules];
+    s.rules = [{ id: 'r-child', pattern: 'daycare', categoryId: 'cat-child' }, ...s.rules];
     s.mappings = { sig: { headerRow: 0, date: 0, description: [1], amount: 2, debit: -1, credit: -1, invert: false } };
     return s;
   };
@@ -449,13 +446,12 @@ describe('backup export/import', () => {
     const { state } = restoreBackup(target, b, 'replace');
     expect(state.transactions).toEqual(target.transactions);
     expect(state.rules).toEqual(src.rules);
-    expect(orphanedAccountRules(b.rules, target.accounts)).toBe(1);
   });
 
   it('merges without duplicating, matching categories by name and keeping current rule priority', () => {
     const current = emptyState();
     current.categories.push({ id: 'cat-mine', name: 'childcare', kind: 'expense' });
-    current.rules = [{ id: 'r-0', pattern: 'nanny', categoryId: 'cat-mine', scope: 'any', direction: 'any' }, ...current.rules];
+    current.rules = [{ id: 'r-0', pattern: 'nanny', categoryId: 'cat-mine' }, ...current.rules];
     const b = parseBackup(JSON.stringify(createBackup(withData())));
     const { state, added } = restoreBackup(current, b, 'merge');
     expect(added).toEqual({ accounts: 1, transactions: 1, imports: 0, categories: 0, rules: 1 });

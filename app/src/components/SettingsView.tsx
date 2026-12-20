@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useMemo, useState } from 'react';
 import type { Account, AccountType, AppState, CategoryKind } from '../types';
 import type { Updater } from '../App';
@@ -23,7 +24,7 @@ function AccountNameInput({ account, state, update }: { account: Account; state:
 
   return (
     <div className="name-edit">
-      <input
+      <Input
         value={value}
         aria-label={`Rename account ${account.name}`}
         aria-invalid={error ? true : undefined}
@@ -127,7 +128,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                   <AccountNameInput account={a} state={state} update={update} />
                 </td>
                 <td>
-                  <select
+                  <Select
                     value={a.type}
                     aria-label="Account type"
                     onChange={(e) =>
@@ -137,7 +138,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                     <option value="credit">Credit card</option>
                     <option value="bank">Checking / savings</option>
                     <option value="investment">Investment / brokerage</option>
-                  </select>
+                  </Select>
                 </td>
                 <td className="num muted">{txCount.get(a.id) ?? 0} transactions</td>
                 <td className="num">
@@ -149,7 +150,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                           ...s,
                           accounts: s.accounts.filter((x) => x.id !== a.id),
                           transactions: s.transactions.filter((t) => t.accountId !== a.id),
-                          rules: s.rules.filter((r) => r.scope !== `acct:${a.id}`),
                         }));
                       }
                     }}
@@ -174,11 +174,11 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         <div className="filters">
           <label className="field grow">
             <span>New category</span>
-            <input value={newCat} placeholder="e.g. Childcare" onChange={(e) => setNewCat(e.target.value)} />
+            <Input value={newCat} placeholder="e.g. Childcare" onChange={(e) => setNewCat(e.target.value)} />
           </label>
           <label className="field">
             <span>Type</span>
-            <select
+            <Select
               value={newKind}
               onChange={(e) => {
                 setNewKind(e.target.value as CategoryKind);
@@ -188,11 +188,11 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
               <option value="income">Income</option>
               <option value="expense">Expense</option>
               <option value="transfer">Excluded</option>
-            </select>
+            </Select>
           </label>
           <label className="field">
             <span>Parent</span>
-            <select value={newParent} onChange={(e) => setNewParent(e.target.value)}>
+            <Select value={newParent} onChange={(e) => setNewParent(e.target.value)}>
               <option value="">None (top level)</option>
               {tree
                 .filter((e) => e.category.kind === newKind)
@@ -201,7 +201,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                     {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
                   </option>
                 ))}
-            </select>
+            </Select>
           </label>
           <button
             className="primary"
@@ -220,14 +220,14 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             {tree.map(({ category: c, depth, hasChildren }) => (
               <tr key={c.id} className={hasChildren ? 'parent-row' : undefined}>
                 <td style={{ paddingLeft: `${10 + depth * 20}px` }}>
-                  <input
+                  <Input
                     value={c.name}
                     aria-label="Category name"
                     onChange={(e) => update((s) => ({ ...s, categories: s.categories.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)) }))}
                   />
                 </td>
                 <td>
-                  <select
+                  <Select
                     value={c.kind}
                     aria-label="Category type"
                     disabled={BUILTIN_CATEGORY_IDS.has(c.id)}
@@ -236,17 +236,17 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                     <option value="income">Income</option>
                     <option value="expense">Expense</option>
                     <option value="transfer">Excluded</option>
-                  </select>
+                  </Select>
                 </td>
                 <td>
-                  <select className="parent-select" value={parents.get(c.id) ?? ''} aria-label="Parent category" onChange={(e) => setParent(c.id, e.target.value)}>
+                  <Select className="parent-select" value={parents.get(c.id) ?? ''} aria-label="Parent category" onChange={(e) => setParent(c.id, e.target.value)}>
                     <option value="">No parent</option>
                     {parentOptions(state.categories, c.id).map((p) => (
                       <option key={p.id} value={p.id}>
                         in {p.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </td>
                 <td className="num muted">{catCount.get(c.id) ?? 0} transactions</td>
                 <td className="num">

@@ -1,5 +1,6 @@
 import type { Account, AppState, Category, ColumnMapping, ImportRecord, Rule, Transaction } from '../types';
 import { normalizeState } from './storage';
+import { normalizeRule } from './categorize';
 
 /**
  * Backup files are JSON with a small envelope around the app state:
@@ -99,9 +100,7 @@ function isRule(v: unknown): v is Rule {
     isObj(v) &&
     isStr(v.id) &&
     isStr(v.pattern) &&
-    isStr(v.categoryId) &&
-    isStr(v.scope) &&
-    (v.direction === 'any' || v.direction === 'in' || v.direction === 'out')
+    isStr(v.categoryId)
   );
 }
 function isImport(v: unknown): v is ImportRecord {
@@ -174,7 +173,7 @@ export function parseBackup(text: string): ParsedBackup {
   let categories = pick(data.categories, isCategory, invalid, 'categories');
   // Backups from before nested categories get the same "Expenses" grouping as loading old data does.
   if (dataVersion < 2 && categories.length) categories = normalizeState({ version: dataVersion, categories }).categories;
-  const rules = pick(data.rules, isRule, invalid, 'rules');
+  const rules = pick(data.rules, isRule, invalid, 'rules').map(normalizeRule);
   if (contents === 'rules') {
     if (!categories.length && !rules.length) throw new Error('The backup file contains no rules or categories.');
     return { contents, exportedAt, dataVersion, accounts: [], transactions: [], imports: [], categories, rules, mappings: {}, invalid };
@@ -195,15 +194,9 @@ export function parseBackup(text: string): ParsedBackup {
   return { contents, exportedAt, dataVersion, accounts, transactions, imports, categories, rules, mappings, invalid };
 }
 
-/** Rules that point at an account (`acct:<id>`) that won't exist after restoring. */
-export function orphanedAccountRules(rules: Rule[], accounts: Account[]): number {
-  const ids = new Set(accounts.map((a) => a.id));
-  return rules.filter((r) => r.scope.startsWith('acct:') && !ids.has(r.scope.slice(5))).length;
-}
-
 // ---------- restoring ----------
 
-const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}|${r.scope}|${r.direction}`;
+const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}`;
 
 /**
  * Applies a parsed backup to the current state.
@@ -211,8 +204,8 @@ const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}|
  * - `replace`: the sections the backup contains replace the current ones. A rules-only
  *   backup replaces categories and rules and keeps accounts and transactions.
  * - `merge`: adds what's missing. Accounts, transactions and imports are matched by id;
- *   categories by id or, failing that, by the same name and type; rules by pattern,
- *   category, scope and direction. New rules go after the existing ones, so current
+ *   categories by id or, failing that, by the same name and type; rules by pattern
+ *   and category. New rules go after the existing ones, so current
  *   rules keep priority (first match wins).
  */
 export function restoreBackup(current: AppState, backup: ParsedBackup, mode: RestoreMode): { state: AppState; added: MergeSummary } {
