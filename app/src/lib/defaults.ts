@@ -8,6 +8,8 @@ export const TAX_CATEGORY_ID = 'taxes';
 export const EXPENSES_GROUP_ID = 'expenses';
 /** Everything nested under this category is left out of the diagram and totals. */
 export const EXCLUDED_ID = 'excluded';
+/** Money into categories nested under this one counts as saved, not spent: the diagram groups it under "Saved". */
+export const SAVINGS_ID = 'savings';
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'salary', name: 'Salary' },
@@ -31,13 +33,15 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'fees', name: 'Fees & interest', parentId: EXPENSES_GROUP_ID },
   { id: UNCAT_EXPENSE, name: 'Uncategorized', parentId: EXPENSES_GROUP_ID },
 
+  { id: SAVINGS_ID, name: 'Savings' },
+
   { id: EXCLUDED_ID, name: 'Excluded' },
   { id: 'transfer', name: 'Transfers & card payments', parentId: EXCLUDED_ID },
   { id: 'investments', name: 'Investment buys/sells', parentId: EXCLUDED_ID },
 ];
 
 /** Categories that must always exist (fallbacks for unmatched transactions). */
-export const BUILTIN_CATEGORY_IDS = new Set([UNCAT_INCOME, UNCAT_EXPENSE, EXCLUDED_ID]);
+export const BUILTIN_CATEGORY_IDS = new Set([UNCAT_INCOME, UNCAT_EXPENSE, SAVINGS_ID, EXCLUDED_ID]);
 
 type Seed = [categoryId: string, patterns: string[]];
 

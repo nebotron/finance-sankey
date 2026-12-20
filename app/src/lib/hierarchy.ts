@@ -1,5 +1,8 @@
 import type { Category } from '../types';
-import { EXCLUDED_ID } from './defaults';
+import { EXCLUDED_ID, SAVINGS_ID } from './defaults';
+
+/** Built-in categories that always stay at the top level. */
+const TOP_LEVEL_ONLY = new Set([EXCLUDED_ID, SAVINGS_ID]);
 
 /**
  * Valid parent of each category. A parent link is ignored (the category is
@@ -10,8 +13,8 @@ export function resolveParents(categories: Category[]): Map<string, string | und
   const out = new Map<string, string | undefined>();
   for (const c of categories) {
     const p = c.parentId ? byId.get(c.parentId) : undefined;
-    // "Excluded" always stays at the top level.
-    out.set(c.id, p && p.id !== c.id && c.id !== EXCLUDED_ID ? p.id : undefined);
+    // "Excluded" and "Savings" always stay at the top level.
+    out.set(c.id, p && p.id !== c.id && !TOP_LEVEL_ONLY.has(c.id) ? p.id : undefined);
   }
   // Break cycles: walk up from each node; if we revisit a node, cut its link.
   for (const c of categories) {
@@ -73,7 +76,7 @@ export function categoryTree(categories: Category[]): TreeEntry[] {
 
 /** Categories that may become the parent of `id`: anything but `id` itself and what is nested under it. */
 export function parentOptions(categories: Category[], id: string): Category[] {
-  if (id === EXCLUDED_ID || !categories.some((c) => c.id === id)) return [];
+  if (TOP_LEVEL_ONLY.has(id) || !categories.some((c) => c.id === id)) return [];
   const below = descendantIds(categories, id);
   return categories.filter((c) => !below.has(c.id));
 }
@@ -93,6 +96,11 @@ export function rootIds(categories: Category[]): Map<string, string> {
 /** "Excluded" and every category nested under it. */
 export function excludedIds(categories: Category[]): Set<string> {
   return descendantIds(categories, EXCLUDED_ID);
+}
+
+/** "Savings" and every category nested under it. */
+export function savingsIds(categories: Category[]): Set<string> {
+  return descendantIds(categories, SAVINGS_ID);
 }
 
 /** Full path like "Expenses › Food › Restaurants". */

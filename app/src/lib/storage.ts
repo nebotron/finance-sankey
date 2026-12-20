@@ -38,7 +38,11 @@ export function normalizeState(raw: unknown): AppState {
   if (version < 3) state.categories = dropKinds(state.categories as LegacyCategory[]);
   for (const id of BUILTIN_CATEGORY_IDS) {
     if (!state.categories.some((c) => c.id === id)) {
-      state.categories.push({ ...DEFAULT_CATEGORIES.find((c) => c.id === id)! });
+      const cat = { ...DEFAULT_CATEGORIES.find((c) => c.id === id)! };
+      // Built-ins added to older data (e.g. "Savings") go just before "Excluded".
+      const at = state.categories.findIndex((c) => c.id === EXCLUDED_ID);
+      if (at >= 0 && id !== EXCLUDED_ID) state.categories.splice(at, 0, cat);
+      else state.categories.push(cat);
     }
   }
   return state;
