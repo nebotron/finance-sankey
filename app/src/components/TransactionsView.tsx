@@ -8,6 +8,7 @@ import { CategorySelect, categoryCreator } from './CategorySelect';
 import { suggestPattern } from '../lib/suggest';
 import { descendantIds } from '../lib/hierarchy';
 import { usePersistentState } from '../lib/persist';
+import { matchesSearch } from '../lib/search';
 
 export interface TxFilter {
   search: string;
@@ -71,13 +72,22 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
   const needle = filter.search.trim().toLowerCase();
   const range = { from: filter.from ?? '', to: filter.to ?? '' };
 
-  // Substring matches ignoring the category filter: this is what a new rule would capture.
+  // Search matches any field (date, description, note, account, category, amount), ignoring the category filter.
   const searchMatches = useMemo(
     () =>
-      state.transactions.filter(
-        (t) => (!needle || t.description.toLowerCase().includes(needle)) && (!filter.accountId || t.accountId === filter.accountId),
-      ),
-    [state.transactions, needle, filter.accountId],
+      state.transactions.filter((t) => {
+        if (filter.accountId && t.accountId !== filter.accountId) return false;
+        if (!needle) return true;
+        const cat = categorized.get(t.id)?.categoryId;
+        return matchesSearch(t, needle, accounts.get(t.accountId)?.name, cat ? categories.get(cat)?.name : undefined);
+      }),
+    [state.transactions, needle, filter.accountId, categorized, accounts, categories],
+  );
+
+  // Description substring matches: rules match on the description only, so this is what a new rule would capture.
+  const descMatches = useMemo(
+    () => (needle ? searchMatches.filter((t) => t.description.toLowerCase().includes(needle)) : searchMatches),
+    [searchMatches, needle],
   );
 
   // Filtering by a parent category includes everything nested under it.
@@ -123,8 +133,8 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
   };
 
   const ruleMatches = useMemo(
-    () => (ruleDirection === 'any' ? searchMatches : searchMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
-    [searchMatches, ruleDirection],
+    () => (ruleDirection === 'any' ? descMatches : descMatches.filter((t) => (ruleDirection === 'in' ? t.amount > 0 : t.amount < 0))),
+    [descMatches, ruleDirection],
   );
   const overriddenMatches = ruleMatches.filter((t) => t.override).length;
   const total = rows.reduce((a, t) => a + t.amount, 0);
@@ -189,10 +199,10 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
     <div className="transactions">
       <div className="filters">
         <label className="field grow">
-          <span>Description contains</span>
+          <span>Search</span>
           <input
             type="search"
-            placeholder="e.g. trader joe"
+            placeholder="description, note, date, amount…"
             value={filter.search}
             onChange={(e) => {
               setFilter({ ...filter, search: e.target.value });
@@ -253,10 +263,10 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         )}
       </div>
 
-      {needle && (
+      {needle && descMatches.length > 0 && (
         <div className="retag card" ref={retagRef}>
           <div className="retag-text">
-            <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} contain “{filter.search.trim()}”
+            <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} with “{filter.search.trim()}” in the description
             {filter.accountId ? ` in ${accounts.get(filter.accountId)?.name}` : ''}. Tag them all as
           </div>
           <CategorySelect
@@ -280,7 +290,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
               also clear {overriddenMatches} category{overriddenMatches === 1 ? '' : ' choices'} set by hand
             </label>
           )}
-          <div className="small muted retag-hint">Edit the “Description contains” text above to widen or narrow the match.</div>
+          <div className="small muted retag-hint">Edit the search text above to widen or narrow the match.</div>
         </div>
       )}
       {flash && <div className="banner success">{flash}</div>}
