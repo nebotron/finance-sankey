@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { sankey, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from 'd3-sankey';
+import { sankey, sankeyLeft, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from 'd3-sankey';
 import type { FlowGroup, FlowLink, FlowNode } from '../lib/flows';
 import { HUB_ID } from '../lib/flows';
 import { fmtMoney, fmtMoneyExact, fmtPct } from '../lib/format';
@@ -51,6 +51,11 @@ export function SankeyChart({ nodes, links, income, onNodeClick }: Props) {
       .nodeWidth(12)
       .nodePadding(30)
       .nodeSort(null)
+      // Left-align so sinks stay in their own column, keep link order as given so ribbons
+      // don't cross, and relax longer so each column settles level with its neighbours.
+      .nodeAlign(sankeyLeft)
+      .linkSort(null)
+      .iterations(64)
       .extent([
         [LABEL_GUTTER, TOP],
         [width - LABEL_GUTTER, height - 10],
