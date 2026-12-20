@@ -274,6 +274,33 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
 
   if (!layout) return null;
   const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
+  const minCol = Math.min(0, ...nodes.map((n) => n.column));
+  const maxCol = Math.max(0, ...nodes.map((n) => n.column));
+
+  /**
+   * A backing chip for a label in an inner column, where ribbons to the next
+   * column pass underneath the text. Outermost columns sit in empty gutters
+   * and need none.
+   */
+  const labelChip = (n: N, labelX: number, cy: number, isLeft: boolean) => {
+    if (n.column === minCol || n.column === maxCol) return null;
+    const v = n.value ?? 0;
+    const pad = 5;
+    let w: number;
+    let top: number;
+    let h: number;
+    if (spacing.mode === 'two-line') {
+      w = Math.max(textWidth(n.name, 13, 600), textWidth(`${fmtMoney(v)} · ${pctOfIncome(v)}`, 12, 400));
+      top = cy - 15;
+      h = 33;
+    } else {
+      w = textWidth(n.name, 12, 600) + 6 + textWidth(fmtMoney(v), 11, 400);
+      top = cy - 9;
+      h = 18;
+    }
+    const x = isLeft ? labelX - w - pad : labelX - pad;
+    return <rect className="label-chip" x={x} y={top} width={w + pad * 2} height={h} rx={5} />;
+  };
 
   return (
     <div className="sankey-wrap" ref={wrapRef}>
@@ -337,6 +364,8 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                   </text>
                 ) : (
                   spacing.mode === 'two-line' ? (
+                    <>
+                    {labelChip(n, labelX, cy, isLeft)}
                     <text x={labelX} y={cy} textAnchor={isLeft ? 'end' : 'start'} className="label">
                       <tspan className="name" x={labelX} dy="-0.2em">
                         {n.name}
@@ -345,16 +374,20 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                         {fmtMoney(n.value ?? 0)} · {pctOfIncome(n.value ?? 0)}
                       </tspan>
                     </text>
+                    </>
                   ) : (
                     // When space is too tight even for one line, the smallest
                     // nodes go unlabelled; their aria-label still names them.
                     Math.max(spacing.slot, y1 - y0) >= 12 && (
+                      <>
+                      {labelChip(n, labelX, cy, isLeft)}
                       <text x={labelX} y={cy} dy="0.35em" textAnchor={isLeft ? 'end' : 'start'} className="label compact">
                         <tspan className="name">{n.name}</tspan>
                         <tspan className="value" dx={6}>
                           {fmtMoney(n.value ?? 0)}
                         </tspan>
                       </text>
+                      </>
                     )
                   )
                 )}
