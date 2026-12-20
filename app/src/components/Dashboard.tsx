@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '../types';
 import type { Categorized } from '../lib/categorize';
@@ -80,23 +81,23 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
       <div className="filters" role="group" aria-label="Filters">
         <label className="field">
           <span>Date range</span>
-          <select value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)}>
+          <Select value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)}>
             {(Object.keys(RANGE_LABELS) as RangePreset[]).map((p) => (
               <option key={p} value={p}>
                 {RANGE_LABELS[p]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {preset === 'custom' && (
           <>
             <label className="field">
               <span>From</span>
-              <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+              <Input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
             </label>
             <label className="field">
               <span>To</span>
-              <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+              <Input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
             </label>
           </>
         )}
@@ -105,7 +106,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
             <legend>Accounts</legend>
             {state.accounts.map((a) => (
               <label key={a.id} className="chip">
-                <input
+                <Input
                   type="checkbox"
                   checked={!hiddenAccounts.has(a.id)}
                   onChange={(e) => {

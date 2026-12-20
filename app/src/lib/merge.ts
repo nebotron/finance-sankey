@@ -22,7 +22,7 @@ export function mergeError(state: AppState, sourceId: string, targetId: string):
   return null;
 }
 
-const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}|${r.scope}|${r.direction}`;
+const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}`;
 
 /** What merging would change, for the confirmation prompt. */
 export function mergeSummary(state: AppState, sourceId: string, targetId: string): MergeSummary {

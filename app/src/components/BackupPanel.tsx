@@ -1,9 +1,9 @@
+import { Input } from './Findable';
 import { useRef, useState } from 'react';
 import type { AppState } from '../types';
 import {
   backupFileName,
   createBackup,
-  orphanedAccountRules,
   parseBackup,
   restoreBackup,
   type BackupContents,
@@ -79,9 +79,6 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
 
   const b = pending?.backup;
   const invalidTotal = b ? Object.values(b.invalid).reduce((a, n) => a + (n ?? 0), 0) : 0;
-  const orphaned = b
-    ? orphanedAccountRules(b.rules, mode === 'replace' && b.contents === 'all' ? b.accounts : [...state.accounts, ...b.accounts])
-    : 0;
 
   return (
     <div className="backup">
@@ -94,7 +91,7 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
         </button>
         <label className="secondary file-btn">
           Import backup…
-          <input ref={fileInput} type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && pickFile(e.target.files[0])} />
+          <Input ref={fileInput} type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && pickFile(e.target.files[0])} />
         </label>
       </div>
       <p className="hint">
@@ -126,14 +123,14 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
           <fieldset className="restore-mode">
             <legend>How to import</legend>
             <label>
-              <input type="radio" name="restore-mode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
+              <Input type="radio" name="restore-mode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
               <span>
                 <strong>Merge</strong> — add what's missing and keep everything already here. Duplicate transactions and identical rules
                 are skipped; imported rules go after your current ones.
               </span>
             </label>
             <label>
-              <input type="radio" name="restore-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
+              <Input type="radio" name="restore-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
               <span>
                 <strong>Replace</strong> —{' '}
                 {b.contents === 'rules'
@@ -151,12 +148,6 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
                 .map(([k, n]) => `${n} ${k}`)
                 .join(', ')}
               ).
-            </div>
-          )}
-          {orphaned > 0 && (
-            <div className="banner">
-              {plural(orphaned, 'rule')} {orphaned === 1 ? 'is' : 'are'} limited to an account that isn't in this browser, so{' '}
-              {orphaned === 1 ? 'it' : 'they'} won't match anything until you edit {orphaned === 1 ? 'its' : 'their'} scope on the Rules tab.
             </div>
           )}
 

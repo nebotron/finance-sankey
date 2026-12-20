@@ -200,8 +200,8 @@ export default function App() {
 
   const validCategories = useMemo(() => new Set(state?.categories.map((c) => c.id)), [state?.categories]);
   const categorized = useMemo(
-    () => (state ? categorizeAll(state.transactions, state.rules, state.accounts, validCategories) : new Map()),
-    [state?.transactions, state?.rules, state?.accounts, validCategories],
+    () => (state ? categorizeAll(state.transactions, state.rules, validCategories) : new Map()),
+    [state?.transactions, state?.rules, validCategories],
   );
 
   // Pairs with equal and opposite amounts up to 4 days apart: left out of every total.

@@ -1,3 +1,4 @@
+import { Select } from './Findable';
 import { useMemo } from 'react';
 import type { AppState } from '../types';
 import type { Updater } from '../App';
@@ -83,7 +84,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                     </td>
                     <td className="nowrap">
                       {!r.removedAt && left > 0 && state.accounts.length > 1 ? (
-                        <select
+                        <Select
                           className="account-select"
                           aria-label={`Account for ${r.fileName}`}
                           value={accountGone ? '' : r.accountId}
@@ -105,7 +106,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                               {a.name}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       ) : (
                         <>
                           {accountNames.get(r.accountId) ?? r.accountName}

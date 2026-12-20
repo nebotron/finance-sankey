@@ -1,8 +1,9 @@
+import { Input } from './Findable';
 import { useMemo } from 'react';
-import type { AppState, Rule, RuleDirection } from '../types';
+import type { AppState, Rule } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
-import { ruleMatches } from '../lib/categorize';
+import { normalizePattern, ruleMatches } from '../lib/categorize';
 import { defaultRules, uid } from '../lib/defaults';
 import { CategorySelect, categoryCreator } from './CategorySelect';
 import type { TxFilter } from './TransactionsView';
@@ -17,7 +18,6 @@ interface Props {
 
 export function RulesView({ state, categorized, update, onShowTransactions }: Props) {
   const [query, setQuery] = usePersistentState('rules-search', '');
-  const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
 
   // "Applied" = transactions where this rule is the winning (first) match.
   const applied = useMemo(() => {
@@ -30,11 +30,11 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
     const m = new Map<string, number>();
     for (const r of state.rules) {
       let n = 0;
-      for (const t of state.transactions) if (ruleMatches(r, t, accounts.get(t.accountId))) n++;
+      for (const t of state.transactions) if (ruleMatches(r, t)) n++;
       m.set(r.id, n);
     }
     return m;
-  }, [state.rules, state.transactions, accounts]);
+  }, [state.rules, state.transactions]);
 
   const setRule = (id: string, patch: Partial<Rule>) =>
     update((s) => ({ ...s, rules: s.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
@@ -50,7 +50,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
   const add = () =>
     update((s) => ({
       ...s,
-      rules: [{ id: uid('rule'), pattern: query.trim(), categoryId: s.categories[0]?.id ?? '', scope: 'any', direction: 'any' }, ...s.rules],
+      rules: [{ id: uid('rule'), pattern: normalizePattern(query.trim()), categoryId: s.categories[0]?.id ?? '' }, ...s.rules],
     }));
 
   const q = query.trim().toLowerCase();
@@ -72,10 +72,10 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
         <div className="filters">
           <label className="field grow">
             <span>Filter rules</span>
-            <input type="search" placeholder="pattern or category" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Input type="search" placeholder="pattern or category" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
           <button className="primary" onClick={add}>
-            + Add rule{query.trim() ? ` “${query.trim()}”` : ''}
+            + Add rule{query.trim() ? ` “${normalizePattern(query.trim())}”` : ''}
           </button>
           <button
             className="secondary"
@@ -95,8 +95,6 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                 <th>#</th>
                 <th>Description contains</th>
                 <th>Category</th>
-                <th>Accounts</th>
-                <th>Direction</th>
                 <th className="num" title="Transactions this rule decides (first match) / all transactions it matches">
                   Applied / matches
                 </th>
@@ -111,11 +109,11 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                   <tr key={r.id} className={!r.pattern.trim() ? 'warn-row' : ''}>
                     <td className="muted">{idx + 1}</td>
                     <td>
-                      <input
+                      <Input
                         className="pattern"
                         value={r.pattern}
                         placeholder="text to match"
-                        onChange={(e) => setRule(r.id, { pattern: e.target.value })}
+                        onChange={(e) => setRule(r.id, { pattern: normalizePattern(e.target.value) })}
                         aria-label="Pattern"
                       />
                     </td>
@@ -124,32 +122,6 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                         ariaLabel="Category"
                         onCreate={categoryCreator(state.categories, update)}
                       />
-                    </td>
-                    <td>
-                      <select value={r.scope} onChange={(e) => setRule(r.id, { scope: e.target.value })} aria-label="Account scope">
-                        <option value="any">Any account</option>
-                        <optgroup label="Account type">
-                          <option value="credit">Credit cards</option>
-                          <option value="bank">Bank accounts</option>
-                          <option value="investment">Investment accounts</option>
-                        </optgroup>
-                        {state.accounts.length > 0 && (
-                          <optgroup label="Specific account">
-                            {state.accounts.map((acc) => (
-                              <option key={acc.id} value={`acct:${acc.id}`}>
-                                {acc.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </select>
-                    </td>
-                    <td>
-                      <select value={r.direction} onChange={(e) => setRule(r.id, { direction: e.target.value as RuleDirection })} aria-label="Direction">
-                        <option value="any">In or out</option>
-                        <option value="out">Money out</option>
-                        <option value="in">Money in</option>
-                      </select>
                     </td>
                     <td className="num">
                       <button

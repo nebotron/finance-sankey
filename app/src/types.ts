@@ -61,17 +61,11 @@ export interface Category {
   parentId?: string;
 }
 
-/** 'any' | an AccountType | `acct:<accountId>` */
-export type RuleScope = string;
-export type RuleDirection = 'any' | 'in' | 'out';
-
 export interface Rule {
   id: string;
-  /** Case-insensitive substring matched against the description. */
+  /** Lowercase substring matched case-insensitively against the description. */
   pattern: string;
   categoryId: string;
-  scope: RuleScope;
-  direction: RuleDirection;
 }
 
 export interface ColumnMapping {
