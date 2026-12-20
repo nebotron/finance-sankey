@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useState } from 'react';
 import type { Category, CategoryKind } from '../types';
 import { categoryTree } from '../lib/hierarchy';
@@ -48,7 +49,7 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
     };
     return (
       <span className="new-category">
-        <input
+        <Input
           value={name}
           placeholder="New category name"
           aria-label="New category name"
@@ -64,11 +65,11 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
             }
           }}
         />
-        <select value={kind} onChange={(e) => setKind(e.target.value as CategoryKind)} aria-label="New category type">
+        <Select value={kind} onChange={(e) => setKind(e.target.value as CategoryKind)} aria-label="New category type">
           <option value="income">Income</option>
           <option value="expense">Expense</option>
           <option value="transfer">Excluded</option>
-        </select>
+        </Select>
         <button type="button" className="primary" disabled={!name.trim()} onClick={submit}>
           Add
         </button>
@@ -81,7 +82,7 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
 
   const tree = categoryTree(categories);
   return (
-    <select
+    <Select
       value={value}
       onChange={(e) => {
         if (e.target.value === NEW_CATEGORY) setCreating(true);
@@ -107,6 +108,6 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
         </optgroup>
       ))}
       {onCreate && <option value={NEW_CATEGORY}>+ New category…</option>}
-    </select>
+    </Select>
   );
 }

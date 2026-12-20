@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useMemo, useRef, useState } from 'react';
 import type { AppState, RuleDirection, Transaction } from '../types';
 import type { Updater } from '../App';
@@ -190,7 +191,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
       <div className="filters">
         <label className="field grow">
           <span>Description contains</span>
-          <input
+          <Input
             type="search"
             placeholder="e.g. trader joe"
             value={filter.search}
@@ -215,19 +216,19 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         </label>
         <label className="field">
           <span>Account</span>
-          <select value={filter.accountId} onChange={(e) => setFilter({ ...filter, accountId: e.target.value })}>
+          <Select value={filter.accountId} onChange={(e) => setFilter({ ...filter, accountId: e.target.value })}>
             <option value="">All accounts</option>
             {state.accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="field checkbox-field" title="Two transactions up to 4 days apart with equal and opposite amounts, e.g. a card payment and its receipt">
           <span>Matched transfers</span>
           <span className="checkbox-row">
-            <input
+            <Input
               type="checkbox"
               checked={!!filter.showMatched}
               onChange={(e) => setFilter({ ...filter, showMatched: e.target.checked })}
@@ -266,17 +267,17 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
             extra={[{ value: '', label: 'Choose category…' }]}
             onCreate={categoryCreator(state.categories, update)}
           />
-          <select value={ruleDirection} onChange={(e) => setRuleDirection(e.target.value as RuleDirection)} aria-label="Direction">
+          <Select value={ruleDirection} onChange={(e) => setRuleDirection(e.target.value as RuleDirection)} aria-label="Direction">
             <option value="any">money in or out</option>
             <option value="out">money out only</option>
             <option value="in">money in only</option>
-          </select>
+          </Select>
           <button className="primary" disabled={!ruleCategory || !ruleMatches.length} onClick={createRule}>
             Create rule
           </button>
           {overriddenMatches > 0 && (
             <label className="inline-check">
-              <input type="checkbox" checked={clearOverrides} onChange={(e) => setClearOverrides(e.target.checked)} />
+              <Input type="checkbox" checked={clearOverrides} onChange={(e) => setClearOverrides(e.target.checked)} />
               also clear {overriddenMatches} category{overriddenMatches === 1 ? '' : ' choices'} set by hand
             </label>
           )}

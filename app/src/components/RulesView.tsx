@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useMemo } from 'react';
 import type { AppState, Rule, RuleDirection } from '../types';
 import type { Updater } from '../App';
@@ -72,7 +73,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
         <div className="filters">
           <label className="field grow">
             <span>Filter rules</span>
-            <input type="search" placeholder="pattern or category" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Input type="search" placeholder="pattern or category" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
           <button className="primary" onClick={add}>
             + Add rule{query.trim() ? ` “${query.trim()}”` : ''}
@@ -111,7 +112,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                   <tr key={r.id} className={!r.pattern.trim() ? 'warn-row' : ''}>
                     <td className="muted">{idx + 1}</td>
                     <td>
-                      <input
+                      <Input
                         className="pattern"
                         value={r.pattern}
                         placeholder="text to match"
@@ -126,7 +127,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                       />
                     </td>
                     <td>
-                      <select value={r.scope} onChange={(e) => setRule(r.id, { scope: e.target.value })} aria-label="Account scope">
+                      <Select value={r.scope} onChange={(e) => setRule(r.id, { scope: e.target.value })} aria-label="Account scope">
                         <option value="any">Any account</option>
                         <optgroup label="Account type">
                           <option value="credit">Credit cards</option>
@@ -142,14 +143,14 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                             ))}
                           </optgroup>
                         )}
-                      </select>
+                      </Select>
                     </td>
                     <td>
-                      <select value={r.direction} onChange={(e) => setRule(r.id, { direction: e.target.value as RuleDirection })} aria-label="Direction">
+                      <Select value={r.direction} onChange={(e) => setRule(r.id, { direction: e.target.value as RuleDirection })} aria-label="Direction">
                         <option value="any">In or out</option>
                         <option value="out">Money out</option>
                         <option value="in">Money in</option>
-                      </select>
+                      </Select>
                     </td>
                     <td className="num">
                       <button

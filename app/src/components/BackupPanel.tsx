@@ -1,3 +1,4 @@
+import { Input } from './Findable';
 import { useRef, useState } from 'react';
 import type { AppState } from '../types';
 import {
@@ -94,7 +95,7 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
         </button>
         <label className="secondary file-btn">
           Import backup…
-          <input ref={fileInput} type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && pickFile(e.target.files[0])} />
+          <Input ref={fileInput} type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && pickFile(e.target.files[0])} />
         </label>
       </div>
       <p className="hint">
@@ -126,14 +127,14 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
           <fieldset className="restore-mode">
             <legend>How to import</legend>
             <label>
-              <input type="radio" name="restore-mode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
+              <Input type="radio" name="restore-mode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
               <span>
                 <strong>Merge</strong> — add what's missing and keep everything already here. Duplicate transactions and identical rules
                 are skipped; imported rules go after your current ones.
               </span>
             </label>
             <label>
-              <input type="radio" name="restore-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
+              <Input type="radio" name="restore-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
               <span>
                 <strong>Replace</strong> —{' '}
                 {b.contents === 'rules'

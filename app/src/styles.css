@@ -247,7 +247,7 @@ button:disabled {
   margin: 0;
   padding: 0;
 }
-.field > span, .field > legend {
+.field > span:not(.findable), .field > legend {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -751,3 +751,25 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   font-size: 12px;
   resize: vertical;
 }
+
+/* Find-in-page support for form controls (see components/Findable.tsx). */
+.findable {
+  display: inline-grid;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+.findable > * { grid-area: 1 / 1; min-width: 0; }
+.findable-text {
+  align-self: center;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+/* Hide the control's own glyphs (not its arrow) while the overlay shows them. */
+select.findable-control { -webkit-text-fill-color: transparent; }
+select.findable-control option,
+select.findable-control optgroup { -webkit-text-fill-color: initial; }
+input.findable-control:not(:focus):not(:placeholder-shown) { -webkit-text-fill-color: transparent; }
+.findable:focus-within > input ~ .findable-text { visibility: hidden; }
