@@ -1,0 +1,203 @@
+{
+ "income": 185508.38999999998,
+ "nodes": [
+  {
+   "id": "__hub",
+   "name": "Income",
+   "group": "hub"
+  },
+  {
+   "id": "in:salary",
+   "name": "Salary",
+   "group": "income",
+   "categoryId": "salary"
+  },
+  {
+   "id": "in:stock",
+   "name": "Stock compensation",
+   "group": "income",
+   "categoryId": "stock"
+  },
+  {
+   "id": "in:invest-income",
+   "name": "Investment income",
+   "group": "income",
+   "categoryId": "invest-income"
+  },
+  {
+   "id": "in:uncat-income",
+   "name": "Other income",
+   "group": "income",
+   "categoryId": "uncat-income"
+  },
+  {
+   "id": "out:rent",
+   "name": "Rent & mortgage",
+   "group": "spend",
+   "categoryId": "rent"
+  },
+  {
+   "id": "out:taxes",
+   "name": "Taxes",
+   "group": "tax",
+   "categoryId": "taxes"
+  },
+  {
+   "id": "out:groceries",
+   "name": "Groceries",
+   "group": "spend",
+   "categoryId": "groceries"
+  },
+  {
+   "id": "out:shopping",
+   "name": "Shopping",
+   "group": "spend",
+   "categoryId": "shopping"
+  },
+  {
+   "id": "out:restaurants",
+   "name": "Restaurants",
+   "group": "spend",
+   "categoryId": "restaurants"
+  },
+  {
+   "id": "out:utilities",
+   "name": "Utilities",
+   "group": "spend",
+   "categoryId": "utilities"
+  },
+  {
+   "id": "out:travel",
+   "name": "Travel",
+   "group": "spend",
+   "categoryId": "travel"
+  },
+  {
+   "id": "out:transport",
+   "name": "Transportation",
+   "group": "spend",
+   "categoryId": "transport"
+  },
+  {
+   "id": "out:insurance",
+   "name": "Insurance",
+   "group": "spend",
+   "categoryId": "insurance"
+  },
+  {
+   "id": "out:subscriptions",
+   "name": "Subscriptions",
+   "group": "spend",
+   "categoryId": "subscriptions"
+  },
+  {
+   "id": "out:health",
+   "name": "Health",
+   "group": "spend",
+   "categoryId": "health"
+  },
+  {
+   "id": "__saved",
+   "name": "Saved",
+   "group": "saved"
+  }
+ ],
+ "links": [
+  {
+   "source": "in:salary",
+   "target": "__hub",
+   "value": 150000,
+   "group": "income"
+  },
+  {
+   "source": "in:stock",
+   "target": "__hub",
+   "value": 34555.17,
+   "group": "income"
+  },
+  {
+   "source": "in:invest-income",
+   "target": "__hub",
+   "value": 869.22,
+   "group": "income"
+  },
+  {
+   "source": "in:uncat-income",
+   "target": "__hub",
+   "value": 84,
+   "group": "income"
+  },
+  {
+   "source": "__hub",
+   "target": "out:rent",
+   "value": 38400,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:taxes",
+   "value": 15550,
+   "group": "tax"
+  },
+  {
+   "source": "__hub",
+   "target": "out:groceries",
+   "value": 7068.65,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:shopping",
+   "value": 4905.93,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:restaurants",
+   "value": 3730.12,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:utilities",
+   "value": 3644.47,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:travel",
+   "value": 2639.64,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:transport",
+   "value": 2478.83,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:insurance",
+   "value": 1710,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:subscriptions",
+   "value": 365.64,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "out:health",
+   "value": 274.43,
+   "group": "spend"
+  },
+  {
+   "source": "__hub",
+   "target": "__saved",
+   "value": 104740.68,
+   "group": "saved"
+  }
+ ]
+}

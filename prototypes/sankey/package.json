@@ -1,0 +1,8 @@
+{
+  "name": "sankey-prototypes",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway layout prototypes for the Sankey chart. Not part of the app build.",
+  "scripts": { "render": "node scripts/dump-flows.mjs && node scripts/render.mjs" },
+  "dependencies": { "echarts": "^5", "plotly.js-dist-min": "^2" }
+}
