@@ -113,9 +113,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
       <section className="card">
         <h2>Categories</h2>
         <p className="muted">
-          <strong>Income</strong> categories feed the left side of the diagram, <strong>expense</strong> categories the right. Categories
-          marked <strong>excluded</strong> (card payments, moves between your own accounts, buying/selling investments) are left out so money
-          isn't counted twice.
+          <strong>Income</strong> categories feed the left side of the diagram, <strong>expense</strong> categories the right.
         </p>
         <div className="filters">
           <label className="field grow">
@@ -127,7 +125,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             <select value={newKind} onChange={(e) => setNewKind(e.target.value as CategoryKind)}>
               <option value="income">Income</option>
               <option value="expense">Expense</option>
-              <option value="transfer">Excluded</option>
             </select>
           </label>
           <button
@@ -163,7 +160,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                   >
                     <option value="income">Income</option>
                     <option value="expense">Expense</option>
-                    <option value="transfer">Excluded</option>
                   </select>
                 </td>
                 <td className="num muted">{catCount.get(c.id) ?? 0} transactions</td>

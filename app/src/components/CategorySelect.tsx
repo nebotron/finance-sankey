@@ -1,6 +1,6 @@
 import type { Category, CategoryKind } from '../types';
 
-const KIND_LABEL: Record<CategoryKind, string> = { income: 'Income', expense: 'Expenses', transfer: 'Excluded (transfers)' };
+const KIND_LABEL: Record<CategoryKind, string> = { income: 'Income', expense: 'Expenses' };
 
 interface Props {
   categories: Category[];
@@ -18,7 +18,7 @@ export function CategorySelect({ categories, value, onChange, extra = [], ariaLa
           {o.label}
         </option>
       ))}
-      {(['income', 'expense', 'transfer'] as const).map((kind) => (
+      {(['income', 'expense'] as const).map((kind) => (
         <optgroup key={kind} label={KIND_LABEL[kind]}>
           {categories
             .filter((c) => c.kind === kind)

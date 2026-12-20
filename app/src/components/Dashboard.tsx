@@ -128,9 +128,9 @@ export function Dashboard({ state, categorized, onShowTransactions, onGoImport }
         {flows.nodes.length ? (
           <SankeyChart nodes={flows.nodes} links={flows.links} income={flows.income} onNodeClick={drill} />
         ) : (
-          <p className="muted">No income or spending in this range{flows.transferCount ? ` (only ${flows.transferCount} transfers)` : ''}.</p>
+          <p className="muted">No income or spending in this range.</p>
         )}
-        <p className="hint">Click a category to see its transactions. Transfers and card payments are excluded.</p>
+        <p className="hint">Click a category to see its transactions.</p>
       </section>
 
       <section className="card">

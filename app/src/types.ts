@@ -44,7 +44,7 @@ export interface ImportRecord {
   removedAt?: string;
 }
 
-export type CategoryKind = 'income' | 'expense' | 'transfer';
+export type CategoryKind = 'income' | 'expense';
 
 export interface Category {
   id: string;

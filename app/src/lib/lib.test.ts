@@ -80,8 +80,9 @@ describe('categorize', () => {
     expect(categorize(tx('UBER TRIP', -20), rules, accounts).categoryId).toBe('transport');
   });
   it('respects account-type scope', () => {
-    expect(categorize(tx('YOU BOUGHT VTI', -1000, 'brk'), rules, accounts).categoryId).toBe('investments');
-    expect(categorize(tx('SOLD OUT CONCERT', -80, 'cc'), rules, accounts).categoryId).toBe(UNCAT_EXPENSE);
+    const r: Rule[] = [{ id: 'r', pattern: 'sold', categoryId: 'invest-income', scope: 'investment', direction: 'any' }];
+    expect(categorize(tx('YOU SOLD VTI', 1000, 'brk'), r, accounts).categoryId).toBe('invest-income');
+    expect(categorize(tx('SOLD OUT CONCERT', -80, 'cc'), r, accounts).categoryId).toBe(UNCAT_EXPENSE);
   });
   it('respects direction', () => {
     const r: Rule[] = [{ id: 'r', pattern: 'venmo', categoryId: 'rent', scope: 'any', direction: 'out' }];
@@ -91,27 +92,24 @@ describe('categorize', () => {
 });
 
 describe('buildFlows', () => {
-  it('balances income against expenses, nets refunds, and skips transfers', () => {
+  it('balances income against expenses, and nets refunds', () => {
     const txs: Transaction[] = [
       { id: '1', accountId: 'a', date: '2025-01-01', description: '', amount: 5000 },
       { id: '2', accountId: 'a', date: '2025-01-02', description: '', amount: -1000 },
       { id: '3', accountId: 'a', date: '2025-01-03', description: '', amount: -300 },
       { id: '4', accountId: 'a', date: '2025-01-04', description: '', amount: 50 },
-      { id: '5', accountId: 'a', date: '2025-01-05', description: '', amount: -2000 },
     ];
     const cats = new Map([
       ['1', { categoryId: 'salary', source: 'rule' as const }],
       ['2', { categoryId: 'taxes', source: 'rule' as const }],
       ['3', { categoryId: 'shopping', source: 'rule' as const }],
       ['4', { categoryId: 'shopping', source: 'rule' as const }],
-      ['5', { categoryId: 'transfer', source: 'rule' as const }],
     ]);
     const f = buildFlows(txs, cats, DEFAULT_CATEGORIES);
     expect(f.income).toBe(5000);
     expect(f.expenses).toBe(1250);
     expect(f.taxes).toBe(1000);
     expect(f.net).toBe(3750);
-    expect(f.transferCount).toBe(1);
     const saved = f.links.find((l) => l.target === '__saved');
     expect(saved?.value).toBe(3750);
   });
@@ -168,5 +166,9 @@ describe('normalizeState', () => {
     const s = normalizeState({ transactions: [{ id: '1', accountId: 'a', date: '2026-01-01', description: 'X', amount: -1, override: 'travel' }] });
     expect(s.transactions[0]).not.toHaveProperty('override');
     expect(s.imports).toEqual([]);
+  });
+  it('turns categories of the old excluded kind into expenses', () => {
+    const s = normalizeState({ categories: [{ id: 'transfer', name: 'Transfers', kind: 'transfer' }] });
+    expect(s.categories.find((c) => c.id === 'transfer')?.kind).toBe('expense');
   });
 });

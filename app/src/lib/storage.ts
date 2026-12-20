@@ -20,7 +20,11 @@ export function normalizeState(raw: unknown): AppState {
           return rest;
         })
       : [],
-    categories: Array.isArray(s.categories) && s.categories.length ? s.categories : base.categories,
+    // Older versions had an "excluded" (transfer) kind; treat those categories as expenses.
+    categories:
+      Array.isArray(s.categories) && s.categories.length
+        ? s.categories.map((c) => ((c.kind as string) === 'transfer' ? { ...c, kind: 'expense' as const } : c))
+        : base.categories,
     rules: Array.isArray(s.rules) ? s.rules : base.rules,
     mappings: s.mappings && typeof s.mappings === 'object' ? s.mappings : {},
     imports: Array.isArray(s.imports) ? s.imports : [],

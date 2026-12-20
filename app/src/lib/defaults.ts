@@ -23,9 +23,6 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'insurance', name: 'Insurance', kind: 'expense' },
   { id: 'fees', name: 'Fees & interest', kind: 'expense' },
   { id: UNCAT_EXPENSE, name: 'Uncategorized', kind: 'expense' },
-
-  { id: 'transfer', name: 'Transfers & card payments', kind: 'transfer' },
-  { id: 'investments', name: 'Investment buys/sells', kind: 'transfer' },
 ];
 
 /** Categories that must always exist (fallbacks for unmatched transactions). */
@@ -36,7 +33,6 @@ type Seed = [categoryId: string, patterns: string[], scope?: RuleScope, directio
 // Order matters: the first matching rule wins, so specific patterns come first
 // (e.g. "uber eats" before "uber").
 const SEED: Seed[] = [
-  ['transfer', ['payment thank you', 'payment - thank', 'autopay', 'online transfer', 'transfer to', 'transfer from', 'card payment', 'mobile payment', 'funds transfer', 'transfer of assets', 'wire transfer']],
   ['stock', ['rsu', 'espp', 'stock plan', 'restricted stock']],
   ['salary', ['payroll', 'direct dep', 'salary']],
   ['invest-income', ['dividend', 'interest paid', 'interest earned', 'int income', 'capital gain', 'interest payment']],
@@ -53,7 +49,6 @@ const SEED: Seed[] = [
   ['health', ['pharmacy', 'cvs', 'walgreens', 'dental', 'medical', 'clinic', 'optometr', 'hospital']],
   ['insurance', ['geico', 'state farm', 'progressive', 'allstate', 'insurance']],
   ['shopping', ['amazon', 'amzn', 'target', 'best buy', 'etsy', 'ebay', 'walmart', 'ikea', 'home depot']],
-  ['investments', ['you bought', 'you sold', 'bought', 'sold', 'buy', 'sell', 'reinvest'], 'investment'],
 ];
 
 let seq = 0;

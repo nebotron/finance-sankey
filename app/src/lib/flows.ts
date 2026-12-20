@@ -30,7 +30,6 @@ export interface FlowSummary {
   taxes: number;
   net: number;
   totals: CategoryTotal[];
-  transferCount: number;
   nodes: FlowNode[];
   links: FlowLink[];
 }
@@ -41,7 +40,7 @@ export const TAX_CATEGORY_ID = 'taxes';
 /**
  * Income categories flow into a central "Income" hub, which flows out to each
  * expense category plus "Saved" (or is topped up by "From savings" when
- * spending exceeds income). Transfers are excluded entirely.
+ * spending exceeds income).
  * Totals are net per category, so refunds reduce their expense category.
  */
 export function buildFlows(
@@ -51,15 +50,10 @@ export function buildFlows(
 ): FlowSummary {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const sums = new Map<string, { total: number; count: number }>();
-  let transferCount = 0;
   for (const tx of txs) {
     const cid = cats.get(tx.id)?.categoryId;
     const cat = cid ? byId.get(cid) : undefined;
     if (!cat) continue;
-    if (cat.kind === 'transfer') {
-      transferCount++;
-      continue;
-    }
     const s = sums.get(cat.id) ?? { total: 0, count: 0 };
     s.total += tx.amount;
     s.count += 1;
@@ -105,5 +99,5 @@ export function buildFlows(
     }
   }
 
-  return { income, expenses, taxes, net, totals, transferCount, nodes, links };
+  return { income, expenses, taxes, net, totals, nodes, links };
 }
