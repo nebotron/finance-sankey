@@ -347,6 +347,12 @@ button:disabled {
 .node.g-spend .bar { fill: var(--flow-spend); }
 .node.g-saved .bar, .node.g-shortfall .bar { fill: var(--flow-saved); }
 .node.g-hub .bar { fill: var(--flow-hub); }
+.node .block { fill-opacity: 0.16; }
+.node.g-income .block { fill: var(--flow-income); }
+.node.g-tax .block { fill: var(--flow-tax); }
+.node.g-spend .block { fill: var(--flow-spend); }
+.node.g-saved .block, .node.g-shortfall .block { fill: var(--flow-saved); }
+.node.g-hub .block { fill: var(--flow-hub); }
 .node .hit { fill: transparent; }
 .node.clickable { cursor: pointer; }
 .node:focus { outline: none; }
