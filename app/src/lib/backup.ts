@@ -28,7 +28,7 @@ export interface ParsedBackup {
   contents: BackupContents;
   /** ISO timestamp from the file, or null for files from earlier versions. */
   exportedAt: string | null;
-  /** AppState version the data was saved with (1 = before nested categories). */
+  /** AppState version the data was saved with (1 = before nested categories, 2 = before kinds were dropped). */
   dataVersion: number;
   accounts: Account[];
   transactions: Transaction[];
@@ -91,7 +91,8 @@ function isCategory(v: unknown): v is Category {
     isObj(v) &&
     isStr(v.id) &&
     isStr(v.name) &&
-    (v.kind === 'income' || v.kind === 'expense' || v.kind === 'transfer') &&
+    // Backups from before version 3 also carry a kind (income/expense/transfer).
+    (v.kind === undefined || v.kind === 'income' || v.kind === 'expense' || v.kind === 'transfer') &&
     (v.parentId === undefined || isStr(v.parentId))
   );
 }
@@ -171,8 +172,8 @@ export function parseBackup(text: string): ParsedBackup {
   const dataVersion = isNum(data.version) ? data.version : 1;
   const invalid: ParsedBackup['invalid'] = {};
   let categories = pick(data.categories, isCategory, invalid, 'categories');
-  // Backups from before nested categories get the same "Expenses" grouping as loading old data does.
-  if (dataVersion < 2 && categories.length) categories = normalizeState({ version: dataVersion, categories }).categories;
+  // Older backups get the same migration (an "Expenses" group, kinds replaced by the "Excluded" parent) as loading old data does.
+  if (dataVersion < 3 && categories.length) categories = normalizeState({ version: dataVersion, categories }).categories;
   const rules = pick(data.rules, isRule, invalid, 'rules').map(normalizeRule);
   if (contents === 'rules') {
     if (!categories.length && !rules.length) throw new Error('The backup file contains no rules or categories.');
@@ -204,7 +205,7 @@ const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}`
  * - `replace`: the sections the backup contains replace the current ones. A rules-only
  *   backup replaces categories and rules and keeps accounts and transactions.
  * - `merge`: adds what's missing. Accounts, transactions and imports are matched by id;
- *   categories by id or, failing that, by the same name and type; rules by pattern
+ *   categories by id or, failing that, by the same name; rules by pattern
  *   and category. New rules go after the existing ones, so current
  *   rules keep priority (first match wins).
  */
@@ -214,7 +215,7 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
       backup.contents === 'rules'
         ? { ...current, categories: backup.categories, rules: backup.rules }
         : {
-            version: 2,
+            version: 3,
             accounts: backup.accounts,
             transactions: backup.transactions,
             imports: backup.imports,
@@ -239,7 +240,7 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
 
   // Categories: map incoming ids onto existing ones where possible.
   const catIds = new Set(current.categories.map((c) => c.id));
-  const byName = new Map(current.categories.map((c) => [`${c.name.trim().toLowerCase()}|${c.kind}`, c.id]));
+  const byName = new Map(current.categories.map((c) => [c.name.trim().toLowerCase(), c.id]));
   const catMap = new Map<string, string>();
   const newCats: Category[] = [];
   for (const c of backup.categories) {
@@ -247,7 +248,7 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
       catMap.set(c.id, c.id);
       continue;
     }
-    const same = byName.get(`${c.name.trim().toLowerCase()}|${c.kind}`);
+    const same = byName.get(c.name.trim().toLowerCase());
     if (same) {
       catMap.set(c.id, same);
       continue;
@@ -257,11 +258,11 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
     newCats.push(c);
   }
 
-  // Re-point parents of added categories; drop a parent that doesn't exist or isn't the same kind.
-  const kindOf = new Map([...current.categories, ...newCats].map((c) => [c.id, c.kind]));
+  // Re-point parents of added categories; drop a parent that doesn't exist.
+  const known = new Set([...current.categories, ...newCats].map((c) => c.id));
   const mergedCats = newCats.map(({ parentId, ...c }) => {
     const p = parentId && (catMap.get(parentId) ?? parentId);
-    return p && p !== c.id && kindOf.get(p) === c.kind ? { ...c, parentId: p } : c;
+    return p && p !== c.id && known.has(p) ? { ...c, parentId: p } : c;
   });
 
   const ruleKeys = new Set(current.rules.map(ruleKey));

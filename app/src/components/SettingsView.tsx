@@ -1,11 +1,13 @@
 import { Select, Input } from './Findable';
 import { useMemo, useState } from 'react';
-import type { Account, AccountType, AppState, CategoryKind } from '../types';
+import type { Account, AccountType, AppState } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
-import { BUILTIN_CATEGORY_IDS, emptyState, uid } from '../lib/defaults';
+import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, emptyState, uid } from '../lib/defaults';
 import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
+import { mergeCategories, mergeError } from '../lib/merge';
 import { BackupPanel } from './BackupPanel';
+import { CategoryOptions } from './CategorySelect';
 
 import { accountNameError, renameAccount } from '../lib/accounts';
 
@@ -66,11 +68,13 @@ interface Props {
 
 export function SettingsView({ state, categorized, update, replaceState }: Props) {
   const [newCat, setNewCat] = useState('');
-  const [newKind, setNewKind] = useState<CategoryKind>('expense');
   const [newParent, setNewParent] = useState('');
   const tree = useMemo(() => categoryTree(state.categories), [state.categories]);
   const parents = useMemo(() => resolveParents(state.categories), [state.categories]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [mergeFrom, setMergeFrom] = useState('');
+  const [mergeTo, setMergeTo] = useState('');
+  const [mergeMsg, setMergeMsg] = useState<string | null>(null);
 
   const txCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -99,14 +103,29 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
     }));
   };
 
-  const setKind = (id: string, kind: CategoryKind) =>
-    update((s) => ({
-      ...s,
-      // A parent must have the same kind, so changing the kind detaches the category from its parent and children.
-      categories: s.categories.map((x) =>
-        x.id === id ? { ...x, kind, parentId: undefined } : x.parentId === id ? { ...x, parentId: undefined } : x,
-      ),
-    }));
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  const mergeProblem = mergeFrom || mergeTo ? mergeError(state, mergeFrom, mergeTo) : null;
+  const runMerge = () => {
+    if (mergeError(state, mergeFrom, mergeTo)) return;
+    const from = state.categories.find((c) => c.id === mergeFrom)!;
+    const to = state.categories.find((c) => c.id === mergeTo)!;
+    const { summary } = mergeCategories(state, mergeFrom, mergeTo);
+    const lines = [
+      `Merge "${from.name}" into "${to.name}"?`,
+      '',
+      `• ${plural(summary.rules, 'rule')} will point at "${to.name}"` +
+        (summary.duplicateRules ? ` (${plural(summary.duplicateRules, 'duplicate')} removed)` : ''),
+      `• ${plural(summary.overrides, 'transaction')} labeled "${from.name}" by hand will be labeled "${to.name}"`,
+    ];
+    if (summary.children) lines.push(`• ${plural(summary.children, 'category', 'categories')} nested under "${from.name}" will move under "${to.name}"`);
+    lines.push('', `"${from.name}" will then be deleted.`);
+    if (!confirm(lines.join('\n'))) return;
+    update((s) => mergeCategories(s, mergeFrom, mergeTo).state);
+    setMergeFrom('');
+    setMergeTo('');
+    setMergeMsg(`Merged "${from.name}" into "${to.name}".`);
+  };
 
   const setParent = (id: string, parentId: string) =>
     update((s) => ({ ...s, categories: s.categories.map((x) => (x.id === id ? { ...x, parentId: parentId || undefined } : x)) }));
@@ -166,10 +185,10 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
       <section className="card">
         <h2>Categories</h2>
         <p className="muted">
-          <strong>Income</strong> categories feed the left side of the diagram, <strong>expense</strong> categories the right. Categories
-          marked <strong>excluded</strong> (card payments, moves between your own accounts, buying/selling investments) are left out so money
-          isn't counted twice. Give a category a <strong>parent</strong> to nest it: the diagram shows the parent as one flow that
-          splits into its children, e.g. Income → Taxes, Expenses (→ Rent, Groceries…) and Saved.
+          Give a category a <strong>parent</strong> to nest it: the diagram shows the parent as one flow that splits into its children,
+          e.g. Income → Taxes, Expenses (→ Rent, Groceries…) and Saved. A top-level category goes on the income side when money into it
+          outweighs money out, and on the spending side otherwise. Categories under <strong>Excluded</strong> (card payments, moves between
+          your own accounts, buying/selling investments) are left out so money isn't counted twice.
         </p>
         <div className="filters">
           <label className="field grow">
@@ -177,37 +196,17 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             <Input value={newCat} placeholder="e.g. Childcare" onChange={(e) => setNewCat(e.target.value)} />
           </label>
           <label className="field">
-            <span>Type</span>
-            <Select
-              value={newKind}
-              onChange={(e) => {
-                setNewKind(e.target.value as CategoryKind);
-                setNewParent('');
-              }}
-            >
-              <option value="income">Income</option>
-              <option value="expense">Expense</option>
-              <option value="transfer">Excluded</option>
-            </Select>
-          </label>
-          <label className="field">
             <span>Parent</span>
             <Select value={newParent} onChange={(e) => setNewParent(e.target.value)}>
               <option value="">None (top level)</option>
-              {tree
-                .filter((e) => e.category.kind === newKind)
-                .map(({ category: c, depth }) => (
-                  <option key={c.id} value={c.id}>
-                    {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
-                  </option>
-                ))}
+              <CategoryOptions categories={state.categories} />
             </Select>
           </label>
           <button
             className="primary"
             disabled={!newCat.trim()}
             onClick={() => {
-              const cat = { id: uid('cat'), name: newCat.trim(), kind: newKind, ...(newParent ? { parentId: newParent } : {}) };
+              const cat = { id: uid('cat'), name: newCat.trim(), ...(newParent ? { parentId: newParent } : {}) };
               update((s) => ({ ...s, categories: [...s.categories, cat] }));
               setNewCat('');
             }}
@@ -228,18 +227,12 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                 </td>
                 <td>
                   <Select
-                    value={c.kind}
-                    aria-label="Category type"
-                    disabled={BUILTIN_CATEGORY_IDS.has(c.id)}
-                    onChange={(e) => setKind(c.id, e.target.value as CategoryKind)}
-                  >
-                    <option value="income">Income</option>
-                    <option value="expense">Expense</option>
-                    <option value="transfer">Excluded</option>
-                  </Select>
-                </td>
-                <td>
-                  <Select className="parent-select" value={parents.get(c.id) ?? ''} aria-label="Parent category" onChange={(e) => setParent(c.id, e.target.value)}>
+                    className="parent-select"
+                    value={parents.get(c.id) ?? ''}
+                    aria-label="Parent category"
+                    disabled={c.id === EXCLUDED_ID}
+                    title={c.id === EXCLUDED_ID ? 'Excluded always stays at the top level' : undefined}
+                    onChange={(e) => setParent(c.id, e.target.value)}>
                     <option value="">No parent</option>
                     {parentOptions(state.categories, c.id).map((p) => (
                       <option key={p.id} value={p.id}>
@@ -251,7 +244,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                 <td className="num muted">{catCount.get(c.id) ?? 0} transactions</td>
                 <td className="num">
                   {BUILTIN_CATEGORY_IDS.has(c.id) ? (
-                    <span className="small muted">built-in fallback</span>
+                    <span className="small muted">{c.id === EXCLUDED_ID ? 'built-in' : 'built-in fallback'}</span>
                   ) : (
                     <button
                       className="secondary danger"
@@ -269,6 +262,53 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
             ))}
           </tbody>
         </table>
+
+        <h3>Merge categories</h3>
+        <p className="muted">
+          Folds one category into another: its rules, the transactions you labeled with it by hand and any categories nested under it all
+          move to the category you merge into, and then it is deleted.
+        </p>
+        <div className="filters">
+          <label className="field">
+            <span>Merge</span>
+            <Select
+              value={mergeFrom}
+              onChange={(e) => {
+                setMergeFrom(e.target.value);
+                setMergeMsg(null);
+              }}
+            >
+              <option value="">Choose a category…</option>
+              {tree.map(({ category: c, depth }) => (
+                <option key={c.id} value={c.id} disabled={BUILTIN_CATEGORY_IDS.has(c.id)}>
+                  {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="field">
+            <span>Into</span>
+            <Select
+              value={mergeTo}
+              onChange={(e) => {
+                setMergeTo(e.target.value);
+                setMergeMsg(null);
+              }}
+            >
+              <option value="">Choose a category…</option>
+              {tree.map(({ category: c, depth }) => (
+                <option key={c.id} value={c.id} disabled={c.id === mergeFrom}>
+                  {'\u00a0\u00a0\u00a0'.repeat(depth) + c.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <button className="primary" disabled={!mergeFrom || !mergeTo || !!mergeProblem} onClick={runMerge}>
+            Merge…
+          </button>
+        </div>
+        {mergeFrom && mergeTo && mergeProblem && <div className="small danger">{mergeProblem}</div>}
+        {mergeMsg && <div className="banner info" role="status">{mergeMsg}</div>}
       </section>
 
       <section className="card">

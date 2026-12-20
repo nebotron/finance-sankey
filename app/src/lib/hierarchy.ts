@@ -1,16 +1,17 @@
 import type { Category } from '../types';
+import { EXCLUDED_ID } from './defaults';
 
 /**
  * Valid parent of each category. A parent link is ignored (the category is
- * treated as top-level) when the parent doesn't exist, has a different kind,
- * or would create a cycle, so bad data can never break the diagram.
+ * treated as top-level) when the parent doesn't exist or would create a cycle, so bad data can never break the diagram.
  */
 export function resolveParents(categories: Category[]): Map<string, string | undefined> {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const out = new Map<string, string | undefined>();
   for (const c of categories) {
     const p = c.parentId ? byId.get(c.parentId) : undefined;
-    out.set(c.id, p && p.kind === c.kind && p.id !== c.id ? p.id : undefined);
+    // "Excluded" always stays at the top level.
+    out.set(c.id, p && p.id !== c.id && c.id !== EXCLUDED_ID ? p.id : undefined);
   }
   // Break cycles: walk up from each node; if we revisit a node, cut its link.
   for (const c of categories) {
@@ -70,12 +71,28 @@ export function categoryTree(categories: Category[]): TreeEntry[] {
   return out;
 }
 
-/** Categories that may become the parent of `id`: same kind, and not `id` itself or anything under it. */
+/** Categories that may become the parent of `id`: anything but `id` itself and what is nested under it. */
 export function parentOptions(categories: Category[], id: string): Category[] {
-  const self = categories.find((c) => c.id === id);
-  if (!self) return [];
+  if (id === EXCLUDED_ID || !categories.some((c) => c.id === id)) return [];
   const below = descendantIds(categories, id);
-  return categories.filter((c) => c.kind === self.kind && !below.has(c.id));
+  return categories.filter((c) => !below.has(c.id));
+}
+
+/** The top-level category each category sits under (a top-level category maps to itself). */
+export function rootIds(categories: Category[]): Map<string, string> {
+  const parents = resolveParents(categories);
+  const out = new Map<string, string>();
+  for (const c of categories) {
+    let r = c.id;
+    for (let p = parents.get(r); p; p = parents.get(r)) r = p;
+    out.set(c.id, r);
+  }
+  return out;
+}
+
+/** "Excluded" and every category nested under it. */
+export function excludedIds(categories: Category[]): Set<string> {
+  return descendantIds(categories, EXCLUDED_ID);
 }
 
 /** Full path like "Expenses › Food › Restaurants". */
