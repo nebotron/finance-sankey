@@ -70,28 +70,14 @@ function chooseSpacing(innerH: number, busiest: number): Spacing {
   return { slot, gap, mode: 'one-line' };
 }
 
-/** Vertical room kept above a branch node's bar for its one-line label. */
-const BRANCH_LABEL = 20;
-
-/** A node's share of its column: its value, plus any room kept above it for a label. */
-interface Cell {
-  v: number;
-  extra: number;
-}
-
-/** Height of a node's slot at scale `ky`: beside-the-bar labels need a minimum height; above-the-bar labels add theirs. */
-function slotHeight(c: Cell, ky: number, sp: Spacing) {
-  return c.extra ? c.v * ky + c.extra : Math.max(c.v * ky, sp.slot);
-}
-
 /** Height a column needs at scale `ky` (value → px). */
-function columnHeight(cells: Cell[], ky: number, sp: Spacing) {
-  return cells.reduce((a, c) => a + slotHeight(c, ky, sp), 0) + sp.gap * Math.max(0, cells.length - 1);
+function columnHeight(values: number[], ky: number, sp: Spacing) {
+  return values.reduce((a, v) => a + Math.max(v * ky, sp.slot), 0) + sp.gap * Math.max(0, values.length - 1);
 }
 
 /** Largest scale at which every column fits in `h` pixels. */
-function solveScale(columns: Cell[][], h: number, sp: Spacing) {
-  const biggest = Math.max(0, ...columns.map((c) => c.reduce((a, x) => a + x.v, 0)));
+function solveScale(columns: number[][], h: number, sp: Spacing) {
+  const biggest = Math.max(0, ...columns.map((c) => c.reduce((a, v) => a + v, 0)));
   let lo = 0;
   let hi = biggest > 0 ? h / biggest : 1;
   for (let i = 0; i < 40; i++) {
@@ -102,41 +88,13 @@ function solveScale(columns: Cell[][], h: number, sp: Spacing) {
   return lo;
 }
 
-/** Ids of nodes that have nested categories further from the hub. */
-function branchIds(nodes: FlowNode[], links: FlowLink[]) {
-  const col = new Map(nodes.map((n) => [n.id, n.column]));
-  const out = new Set<string>();
-  for (const l of links) {
-    if (l.source === HUB_ID || l.target === HUB_ID) continue;
-    const a = col.get(l.source) ?? 0;
-    const b = col.get(l.target) ?? 0;
-    out.add(Math.abs(a) < Math.abs(b) ? l.source : l.target);
-  }
-  return out;
-}
-
-/**
- * Moves every node without nested categories (Taxes, Saved, a lone top-level
- * category) to the outermost column on its side, so leaf labels all sit in
- * the empty gutters and only branch nodes remain in the inner columns.
- */
-function pushLeavesOut(nodes: FlowNode[], links: FlowLink[]) {
-  const branches = branchIds(nodes, links);
-  const lo = Math.min(0, ...nodes.map((n) => n.column));
-  const hi = Math.max(0, ...nodes.map((n) => n.column));
-  return nodes.map((n) => (n.column === 0 || branches.has(n.id) ? n : { ...n, column: n.column < 0 ? lo : hi }));
-}
-
 /**
  * Lays out the flow chart in columns (income side, hub, spending side, with
  * nested categories in further columns). Unlike d3-sankey's fixed padding,
  * each node gets a slot at least one label tall with its bar centred in it,
  * so labels are evenly spaced and never collide, and the scale is solved so
- * the busiest column fills the height. Leaves sit in the outer columns with
- * their labels in the gutters; branch nodes in inner columns carry their
- * label above the bar, clear of the ribbons. Each node starts level with
- * where its ribbon meets its parent (or the hub), and nodes are then nudged
- * apart to remove overlaps.
+ * the busiest column fills the height. Nested categories start level with
+ * their parent and are then nudged apart to remove overlaps.
  */
 function layoutFlows(
   nodes: FlowNode[],
@@ -153,8 +111,6 @@ function layoutFlows(
     inflow.set(l.target, (inflow.get(l.target) ?? 0) + l.value);
   }
   const valueOf = (id: string) => Math.max(inflow.get(id) ?? 0, outflow.get(id) ?? 0);
-  const branches = branchIds(nodes, links);
-  const extraOf = (n: FlowNode) => (n.column !== 0 && branches.has(n.id) ? BRANCH_LABEL : 0);
   // The neighbouring node one step closer to the hub, for nested categories.
   const parentOf = new Map<string, string>();
   for (const l of links) {
@@ -170,7 +126,7 @@ function layoutFlows(
   const colKeys = [...columns.keys()].sort((a, b) => a - b);
   const innerH = height - TOP - BOTTOM;
   const ky = solveScale(
-    colKeys.filter((c) => c !== 0).map((c) => columns.get(c)!.map((n) => ({ v: valueOf(n.id), extra: extraOf(n) }))),
+    colKeys.filter((c) => c !== 0).map((c) => columns.get(c)!.map((n) => valueOf(n.id))),
     innerH,
     sp,
   );
@@ -179,21 +135,6 @@ function layoutFlows(
   const step = maxCol > minCol ? (width - gutter.left - gutter.right - NODE_WIDTH) / (maxCol - minCol) : 0;
   const xOf = (col: number) => Math.round(gutter.left + (col - minCol) * step);
 
-  // Where each node's ribbon meets its parent: children stack down the
-  // parent's edge in node order.
-  const meetY = new Map<string, number>();
-  const placeChildren = (parent: N) => {
-    for (const side of [-1, 1]) {
-      let y = parent.y0 ?? 0;
-      for (const n of nodes) {
-        if (Math.sign(n.column) !== side || (parentOf.get(n.id) ?? HUB_ID) !== parent.id) continue;
-        const h = valueOf(n.id) * ky;
-        meetY.set(n.id, y + h / 2);
-        y += h;
-      }
-    }
-  };
-
   const placed = new Map<string, N>();
   // Columns nearest the hub first, so parents are placed before their children.
   for (const col of [...colKeys].sort((a, b) => Math.abs(a) - Math.abs(b))) {
@@ -201,20 +142,19 @@ function layoutFlows(
     const x0 = xOf(col);
     const slots = list.map((n) => {
       const h = valueOf(n.id) * ky;
-      const extra = extraOf(n);
-      return { n, h, extra, slot: slotHeight({ v: valueOf(n.id), extra }, ky, sp) };
+      return { n, h, slot: Math.max(h, sp.slot) };
     });
     const total = slots.reduce((a, s) => a + s.slot, 0) + sp.gap * Math.max(0, slots.length - 1);
-    // Top of each slot: the hub centred; every other node level with where its
-    // ribbon meets its parent, with overlaps then removed.
+    // Top of each slot: the column stacked and centred, or, for nested columns,
+    // each child level with its parent before overlaps are removed.
     const tops: number[] = [];
     let y = TOP + (innerH - total) / 2;
     for (const s of slots) {
-      const m = meetY.get(s.n.id);
-      tops.push(col !== 0 && m !== undefined ? m - (s.slot - s.extra) / 2 - s.extra : y);
+      const parent = Math.abs(col) > 1 ? placed.get(parentOf.get(s.n.id) ?? '') : undefined;
+      tops.push(parent ? ((parent.y0 ?? 0) + (parent.y1 ?? 0)) / 2 - s.slot / 2 : y);
       y += s.slot + sp.gap;
     }
-    if (col !== 0) {
+    if (Math.abs(col) > 1) {
       // Push down past overlaps, then back up from the bottom edge.
       let next = TOP;
       for (let i = 0; i < tops.length; i++) {
@@ -228,10 +168,9 @@ function layoutFlows(
       }
     }
     slots.forEach((s, i) => {
-      const y0 = tops[i] + s.extra + (s.slot - s.extra - s.h) / 2;
+      const y0 = tops[i] + (s.slot - s.h) / 2;
       placed.set(s.n.id, { ...s.n, value: valueOf(s.n.id), x0, x1: x0 + NODE_WIDTH, y0, y1: y0 + s.h } as N);
     });
-    for (const s of slots) placeChildren(placed.get(s.n.id)!);
   }
 
   const laid: L[] = links.map(
@@ -250,7 +189,7 @@ function layoutFlows(
     stack(laid.filter((l) => l.source === n), 'y0', (l) => l.target as N);
     stack(laid.filter((l) => l.target === n), 'y1', (l) => l.source as N);
   }
-  return { nodes: [...placed.values()], links: laid, branches };
+  return { nodes: [...placed.values()], links: laid };
 }
 
 /**
@@ -270,8 +209,7 @@ function ribbon(l: L) {
   return `M${x0},${a0}C${xm},${a0} ${xm},${a1} ${x1},${a1}L${x1},${b1}C${xm},${b1} ${xm},${b0} ${x0},${b0}Z`;
 }
 
-export function SankeyChart({ nodes: rawNodes, links, income, onSelect, selectedKey = null }: Props) {
-  const nodes = useMemo(() => pushLeavesOut(rawNodes, links), [rawNodes, links]);
+export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const [avail, setAvail] = useState(() => window.innerHeight - 220);
@@ -337,34 +275,6 @@ export function SankeyChart({ nodes: rawNodes, links, income, onSelect, selected
   if (!layout) return null;
   const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
 
-  // Labels drawn above bars (the hub's and branch nodes') share rows across
-  // columns. Where two would touch, drop the amount from the one nearer the
-  // hub, then from the other; the amount is still in the node's aria-label
-  // and its selection details.
-  const nameOnly = new Set<string>();
-  {
-    const above = layout.nodes.filter((n) => n.id === HUB_ID || layout.branches.has(n.id));
-    const span = (n: N) => {
-      const w =
-        textWidth(n.name, 13, 600) + (nameOnly.has(n.id) ? 0 : 6 + textWidth(fmtMoney(n.value ?? 0), 12, 400));
-      const x = n.column < 0 ? (n.x0 ?? 0) : (n.x1 ?? 0);
-      return n.column < 0 ? [x, x + w] : [x - w, x];
-    };
-    const touch = (a: N, b: N) => {
-      if (Math.abs((a.y0 ?? 0) - (b.y0 ?? 0)) >= 18) return false;
-      const [a0, a1] = span(a);
-      const [b0, b1] = span(b);
-      return a0 < b1 + 10 && b0 < a1 + 10;
-    };
-    for (let i = 0; i < above.length; i++) {
-      for (let j = i + 1; j < above.length; j++) {
-        const [near, far] =
-          Math.abs(above[i].column) <= Math.abs(above[j].column) ? [above[i], above[j]] : [above[j], above[i]];
-        if (touch(near, far)) nameOnly.add(near.id);
-        if (touch(near, far)) nameOnly.add(far.id);
-      }
-    }
-  }
   return (
     <div className="sankey-wrap" ref={wrapRef}>
       <svg width={width} height={height} role="img" aria-label="Sankey diagram of income flowing into spending categories and savings">
@@ -418,23 +328,12 @@ export function SankeyChart({ nodes: rawNodes, links, income, onSelect, selected
                 {/* Generous invisible hit target around the node bar */}
                 <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
                 <rect className="bar" x={x0} y={y0} width={x1 - x0} height={Math.max(2, y1 - y0)} rx={2} />
-                {isHub || layout.branches.has(n.id) ? (
-                  // Above the bar, leaning left (toward the hub, for spending-side
-                  // branches): over the straight ribbon feeding the node and away
-                  // from its own fan, leaving the gap after the hub for the next
-                  // column's label. Income-side branches lean right, toward the hub.
-                  <text
-                    x={isLeft ? x0 : x1}
-                    y={y0 - 10}
-                    textAnchor={isLeft ? 'start' : 'end'}
-                    className="label"
-                  >
+                {isHub ? (
+                  <text x={(x0 + x1) / 2} y={y0 - 10} textAnchor="middle" className="label">
                     <tspan className="name">{n.name}</tspan>
-                    {!nameOnly.has(n.id) && (
-                      <tspan className="value" dx={6}>
-                        {fmtMoney(n.value ?? 0)}
-                      </tspan>
-                    )}
+                    <tspan className="value" dx={6}>
+                      {fmtMoney(n.value ?? 0)}
+                    </tspan>
                   </text>
                 ) : (
                   spacing.mode === 'two-line' ? (
