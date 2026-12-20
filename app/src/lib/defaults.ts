@@ -1,4 +1,4 @@
-import type { AppState, Category, Rule, RuleDirection, RuleScope } from '../types';
+import type { AppState, Category, Rule } from '../types';
 
 export const UNCAT_INCOME = 'uncat-income';
 export const UNCAT_EXPENSE = 'uncat-expense';
@@ -36,7 +36,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 /** Categories that must always exist (fallbacks for unmatched transactions). */
 export const BUILTIN_CATEGORY_IDS = new Set([UNCAT_INCOME, UNCAT_EXPENSE]);
 
-type Seed = [categoryId: string, patterns: string[], scope?: RuleScope, direction?: RuleDirection];
+type Seed = [categoryId: string, patterns: string[]];
 
 // Order matters: the first matching rule wins, so specific patterns come first
 // (e.g. "uber eats" before "uber").
@@ -58,7 +58,7 @@ const SEED: Seed[] = [
   ['health', ['pharmacy', 'cvs', 'walgreens', 'dental', 'medical', 'clinic', 'optometr', 'hospital']],
   ['insurance', ['geico', 'state farm', 'progressive', 'allstate', 'insurance']],
   ['shopping', ['amazon', 'amzn', 'target', 'best buy', 'etsy', 'ebay', 'walmart', 'ikea', 'home depot']],
-  ['investments', ['you bought', 'you sold', 'bought', 'sold', 'buy', 'sell', 'reinvest'], 'investment'],
+  ['investments', ['you bought', 'you sold', 'reinvest']],
 ];
 
 let seq = 0;
@@ -69,9 +69,9 @@ export function uid(prefix = 'id'): string {
 
 export function defaultRules(): Rule[] {
   const rules: Rule[] = [];
-  for (const [categoryId, patterns, scope = 'any', direction = 'any'] of SEED) {
+  for (const [categoryId, patterns] of SEED) {
     for (const pattern of patterns) {
-      rules.push({ id: uid('rule'), pattern, categoryId, scope, direction });
+      rules.push({ id: uid('rule'), pattern, categoryId });
     }
   }
   return rules;

@@ -4,7 +4,6 @@ import type { AppState } from '../types';
 import {
   backupFileName,
   createBackup,
-  orphanedAccountRules,
   parseBackup,
   restoreBackup,
   type BackupContents,
@@ -80,9 +79,6 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
 
   const b = pending?.backup;
   const invalidTotal = b ? Object.values(b.invalid).reduce((a, n) => a + (n ?? 0), 0) : 0;
-  const orphaned = b
-    ? orphanedAccountRules(b.rules, mode === 'replace' && b.contents === 'all' ? b.accounts : [...state.accounts, ...b.accounts])
-    : 0;
 
   return (
     <div className="backup">
@@ -152,12 +148,6 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
                 .map(([k, n]) => `${n} ${k}`)
                 .join(', ')}
               ).
-            </div>
-          )}
-          {orphaned > 0 && (
-            <div className="banner">
-              {plural(orphaned, 'rule')} {orphaned === 1 ? 'is' : 'are'} limited to an account that isn't in this browser, so{' '}
-              {orphaned === 1 ? 'it' : 'they'} won't match anything until you edit {orphaned === 1 ? 'its' : 'their'} scope on the Rules tab.
             </div>
           )}
 

@@ -150,7 +150,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
                           ...s,
                           accounts: s.accounts.filter((x) => x.id !== a.id),
                           transactions: s.transactions.filter((t) => t.accountId !== a.id),
-                          rules: s.rules.filter((r) => r.scope !== `acct:${a.id}`),
                         }));
                       }
                     }}
