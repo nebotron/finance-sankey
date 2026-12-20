@@ -380,6 +380,18 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const cy = (y0 + y1) / 2;
             const labelX = x0 + NODE_WIDTH + LABEL_PAD;
             const label = labels.get(n.id) ?? { name: n.name, value: '', truncated: false };
+            // A node too thin to hold its label gets no tinted block behind the
+            // text (it would read as a line through it). If ribbons leave from
+            // its far edge, the block starts after the label to meet them.
+            const labelH = spacing.mode === 'two-line' || isHub ? 34 : 18;
+            const leaves = layout.links.some((l) => l.source === n);
+            const labelEnd =
+              labelX +
+              (spacing.mode === 'one-line' && !isHub
+                ? textWidth(label.name, 12, 600) + (label.value ? 6 + textWidth(label.value, 11, 400) : 0)
+                : Math.max(textWidth(label.name, 13, 600), textWidth(label.value, 12, 400))) +
+              6;
+            const blockStart = y1 - y0 >= labelH ? x0 : leaves ? Math.min(x1, labelEnd) : x1;
             return (
               <g
                 key={n.id}
@@ -399,7 +411,9 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                 {/* Generous invisible hit target around the node bar */}
                 <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
                 {/* The node spans its column: a tinted block holding the label, with the solid bar at its left edge. */}
-                <rect className="block" x={x0} y={y0} width={x1 - x0} height={Math.max(2, y1 - y0)} rx={2} />
+                {blockStart < x1 && (
+                  <rect className="block" x={blockStart} y={y0} width={x1 - blockStart} height={Math.max(2, y1 - y0)} rx={2} />
+                )}
                 <rect className="bar" x={x0} y={y0} width={NODE_WIDTH} height={Math.max(2, y1 - y0)} rx={2} />
                 {isHub ? (
                   <text x={labelX} y={cy} className="label">
