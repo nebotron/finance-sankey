@@ -779,3 +779,20 @@ select.findable-control option,
 select.findable-control optgroup { -webkit-text-fill-color: initial; }
 input.findable-control:not(:focus):not(:placeholder-shown) { -webkit-text-fill-color: transparent; }
 .findable:focus-within > input ~ .findable-text { visibility: hidden; }
+
+/* Overview filters: one compact row, labels beside their controls. */
+.filters.compact { align-items: center; gap: 8px 16px; }
+.filters.compact > .field { flex-direction: row; align-items: center; gap: 6px; }
+.filters.compact > .field.chips legend { float: left; width: auto; margin-right: 2px; }
+.filters.compact select,
+.filters.compact input:not([type='checkbox']) { min-height: 28px; padding: 3px 6px; }
+.filters.compact .chip { padding: 2px 8px; font-size: 12px; gap: 4px; }
+.uncat-note {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--info-bg);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.uncat-note .link-btn { font-size: inherit; }
