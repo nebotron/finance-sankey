@@ -284,13 +284,18 @@ export type SeriesTarget =
   | { kind: 'category'; categoryId: string }
   | { kind: 'hub' }
   | { kind: 'saved' }
-  | { kind: 'shortfall' };
+  | { kind: 'shortfall' }
+  /** "Other savings": what's saved (or drawn) beyond the categories under "Savings". */
+  | { kind: 'savedRest' }
+  | { kind: 'shortfallRest' };
 
 /** Maps a Sankey node id (or a link's non-hub end) to the series it represents. */
 export function seriesTargetFor(nodeId: string): SeriesTarget | null {
   if (nodeId === HUB_ID) return { kind: 'hub' };
   if (nodeId === '__saved') return { kind: 'saved' };
   if (nodeId === '__shortfall') return { kind: 'shortfall' };
+  if (nodeId === '__saved_rest') return { kind: 'savedRest' };
+  if (nodeId === '__shortfall_rest') return { kind: 'shortfallRest' };
   const m = /^(?:in|out):(.+)$/.exec(nodeId);
   return m ? { kind: 'category', categoryId: m[1] } : null;
 }
@@ -393,7 +398,11 @@ export function monthBuckets(dates: string[], range?: { from: string; to: string
  * go negative (refunds exceeding spending). "Saved" is the signed monthly net
  * (income minus spending), so a month that went the other way shows below zero;
  * "From savings" is money taken out of savings categories plus any spending
- * beyond income and money moved into savings.
+ * beyond income and money moved into savings. "Other savings" on the saved side
+ * is income minus spending minus money moved into the categories under "Savings"
+ * (what's left over, plus anything tagged "Savings" itself); on the "From savings"
+ * side it is the same amount with the sign flipped. Either goes below zero in a
+ * month that went the other way.
  */
 export function monthlySeries(
   txs: Transaction[],
@@ -424,6 +433,7 @@ export function monthlySeries(
   const ids = new Set<string>();
   // Values are positive in the direction of the category's side (in or out) over the whole range.
   let sign = -1;
+  const saving = savingsIds(categories);
   if (target.kind === 'category') {
     const parents = resolveParents(categories);
     const totals = buildFlows(txs, cats, categories).totals;
@@ -449,6 +459,14 @@ export function monthlySeries(
         const cid = cats.get(tx.id)?.categoryId;
         if (cid && ids.has(cid)) value += sign * tx.amount;
       }
+    } else if (target.kind === 'savedRest' || target.kind === 'shortfallRest') {
+      // Net income, less money moved into (plus money taken out of) savings subcategories.
+      let rest = buildFlows(list, cats, categories).net;
+      for (const tx of list) {
+        const cid = cats.get(tx.id)?.categoryId;
+        if (cid && cid !== SAVINGS_ID && saving.has(cid)) rest += tx.amount;
+      }
+      value = target.kind === 'savedRest' ? rest : -rest;
     } else {
       const f = buildFlows(list, cats, categories);
       // The hub carries income, withdrawals from savings categories, and any shortfall.

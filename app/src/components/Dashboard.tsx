@@ -2,7 +2,7 @@ import { Select, Input } from './Findable';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '../types';
 import type { Categorized } from '../lib/categorize';
-import { buildFlows, monthlySeries, seriesTargetFor } from '../lib/flows';
+import { buildFlows, monthlySeries, seriesTargetFor, type SeriesTarget } from '../lib/flows';
 import { UNCAT_EXPENSE, UNCAT_INCOME } from '../lib/defaults';
 import { RANGE_LABELS, inRange, resolveRange, type RangePreset } from '../lib/format';
 import { isStringArray, usePersistentState } from '../lib/persist';
@@ -22,6 +22,15 @@ interface Props {
 const isPreset = (v: unknown): v is RangePreset => typeof v === 'string' && Object.hasOwn(RANGE_LABELS, v);
 const isCustom = (v: unknown): v is { from: string; to: string } =>
   !!v && typeof v === 'object' && typeof (v as { from?: unknown }).from === 'string' && typeof (v as { to?: unknown }).to === 'string';
+
+const SUBTITLES: Record<SeriesTarget['kind'], string> = {
+  category: '',
+  hub: ' · income, or spending when it was higher',
+  saved: ' · income minus spending; below zero means drawing from savings',
+  shortfall: ' · money taken out of savings categories, plus spending beyond income',
+  savedRest: ' · income left after spending and savings categories; below zero means drawing from savings',
+  shortfallRest: ' · spending beyond income and savings categories; below zero means money left over',
+};
 
 export function Dashboard({ state, categorized, matchedTransfers, onShowTransactions, onGoImport }: Props) {
   const [preset, setPreset] = usePersistentState<RangePreset>('overview-range', 'all', isPreset);
@@ -126,16 +135,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
         )}
       </div>
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Cash flow</h2>
-          <ul className="legend" aria-label="Legend">
-            <li><span className="swatch g-income" />Income</li>
-            <li><span className="swatch g-tax" />Taxes</li>
-            <li><span className="swatch g-spend" />Spending</li>
-            <li><span className="swatch g-saved" />{[flows.nodes.some((n) => n.id === '__saved') && 'Saved', flows.nodes.some((n) => n.id === '__shortfall') && 'From savings'].filter(Boolean).join(' / ') || 'Saved'}</li>
-          </ul>
-        </div>
+      <section className="card" aria-label="Cash flow">
         {flows.nodes.length ? (
           <SankeyChart
             nodes={flows.nodes}
@@ -153,15 +153,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
         <div ref={monthlyRef}>
           <MonthlyChart
             title={selected.title}
-            subtitle={`${RANGE_LABELS[preset]}${
-              target.kind === 'saved' || target.kind === 'shortfall'
-                ? target.kind === 'saved'
-                  ? ' · income minus spending; below zero means drawing from savings'
-                  : ' · money taken out of savings categories, plus spending beyond income'
-                : target.kind === 'hub'
-                  ? ' · income, or spending when it was higher'
-                  : ''
-            }`}
+            subtitle={`${RANGE_LABELS[preset]}${SUBTITLES[target.kind]}`}
             group={selected.group}
             points={series}
             onViewTransactions={target.kind === 'category' ? () => drill(target.categoryId) : undefined}
