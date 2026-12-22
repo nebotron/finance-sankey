@@ -845,4 +845,14 @@ describe('categories grouped with savings', () => {
     expect(monthlySeries(txs, c, categories, { kind: 'shortfall' })[0].value).toBe(500);
     expect(monthlySeries(txs, c, categories, { kind: 'saved' })[0].value).toBe(500);
   });
+
+  it('charts Other savings on either side', () => {
+    const cs: Category[] = [...categories, { id: 'emerg', name: 'Emergency', parentId: 'savings' }];
+    const c = cats({ 1: 'salary', 2: 'rent', 3: 'k401', 4: 'salary', 5: 'rent', 6: 'emerg' });
+    const txs = [tx('1', 5000), tx('2', -2000), tx('3', -1000), tx('4', 3000, '2025-02-01'), tx('5', -4000, '2025-02-01'), tx('6', 500, '2025-02-01')];
+    expect(seriesTargetFor('__saved_rest')).toEqual({ kind: 'savedRest' });
+    expect(seriesTargetFor('__shortfall_rest')).toEqual({ kind: 'shortfallRest' });
+    expect(monthlySeries(txs, c, cs, { kind: 'savedRest' }).map((p) => p.value)).toEqual([2000, -500]);
+    expect(monthlySeries(txs, c, cs, { kind: 'shortfallRest' }).map((p) => p.value)).toEqual([-2000, 500]);
+  });
 });
