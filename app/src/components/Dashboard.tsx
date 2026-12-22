@@ -124,16 +124,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
         )}
       </div>
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Cash flow</h2>
-          <ul className="legend" aria-label="Legend">
-            <li><span className="swatch g-income" />Income</li>
-            <li><span className="swatch g-tax" />Taxes</li>
-            <li><span className="swatch g-spend" />Spending</li>
-            <li><span className="swatch g-saved" />{[flows.nodes.some((n) => n.id === '__saved') && 'Saved', flows.nodes.some((n) => n.id === '__shortfall') && 'From savings'].filter(Boolean).join(' / ') || 'Saved'}</li>
-          </ul>
-        </div>
+      <section className="card" aria-label="Cash flow">
         {flows.nodes.length ? (
           <SankeyChart
             nodes={flows.nodes}
