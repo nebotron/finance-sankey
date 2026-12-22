@@ -783,13 +783,17 @@ input.findable-control:not(:focus):not(:placeholder-shown) { -webkit-text-fill-c
 
 /* Overview filters: one compact row, labels beside their controls. */
 .filters.compact { align-items: center; gap: 8px 16px; }
-.filters.compact > .field { flex-direction: row; align-items: center; gap: 6px; }
+.filters.compact .field { flex-direction: row; align-items: center; gap: 6px; }
 .filters.compact > .field.chips legend { float: left; width: auto; margin-right: 2px; }
 .filters.compact select,
 .filters.compact input:not([type='checkbox']) { min-height: 28px; padding: 3px 6px; }
 .filters.compact .chip { padding: 2px 8px; font-size: 12px; gap: 4px; }
+.range-group { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.range-group > .field { flex-direction: row; align-items: center; gap: 6px; min-width: 0; }
+.range-group > .field { flex: 0 1 auto; }
+.range-group > .field > span { white-space: nowrap; }
+.range-group select { min-width: 0; width: 100%; }
 .uncat-note {
-  margin-left: auto;
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--info-bg);

@@ -72,6 +72,7 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
   return (
     <div className="dashboard">
       <div className="filters compact" role="group" aria-label="Filters">
+        <div className="range-group">
         <label className="field">
           <span>Date range</span>
           <Select value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)}>
@@ -82,6 +83,15 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
             ))}
           </Select>
         </label>
+        {uncatCount > 0 && (
+          <div className="uncat-note" role="status">
+            {uncatCount} uncategorized ·{' '}
+            <button className="link-btn" onClick={() => onShowTransactions({ categoryId: UNCAT_FILTER, from: range.from, to: range.to })}>
+              Review
+            </button>
+          </div>
+        )}
+        </div>
         {preset === 'custom' && (
           <>
             <label className="field">
@@ -113,14 +123,6 @@ export function Dashboard({ state, categorized, matchedTransfers, onShowTransact
               </label>
             ))}
           </fieldset>
-        )}
-        {uncatCount > 0 && (
-          <div className="uncat-note" role="status">
-            {uncatCount} uncategorized ·{' '}
-            <button className="link-btn" onClick={() => onShowTransactions({ categoryId: UNCAT_FILTER, from: range.from, to: range.to })}>
-              Review
-            </button>
-          </div>
         )}
       </div>
 
