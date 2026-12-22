@@ -178,7 +178,7 @@ function parseCurrent(lines: string[]): PayStatementResult {
   const dedLines = deductions.body.map((s) => ({ label: tidy(s.label), amount: thisPeriod(s) }));
   const sum = (ls: PayLine[]) => round(ls.reduce((a, l) => a + l.amount, 0));
   if (!close(sum(dedLines), deductions.total)) return { ok: false, error: "the deductions read don't add up to the statement's total." };
-  if (!close(gross - taxes.total - deductions.total, net)) return { ok: false, error: "gross pay minus taxes and deductions doesn't equal net pay." };
+  if (!close(gross - taxes.total - deductions.total, net)) return { ok: false, error: mismatch(gross, taxes.total, deductions.total, net) };
   const taxTotal = round(taxes.total);
   // The total is authoritative; the per-line breakdown is only shown when it adds up.
   const breakdown = close(sum(taxLines), taxTotal) ? combine(taxLines) : [];
@@ -186,36 +186,48 @@ function parseCurrent(lines: string[]): PayStatementResult {
   return { ok: true, statement: finish(lines, gross, net, breakdown, taxTotal, health) };
 }
 
-/** Older ADP layout: taxes and deductions under "Statutory", current amounts signed negative. */
+/**
+ * Older ADP layout: taxes and deductions under "Statutory" and in the right-hand column
+ * beside the earnings. Which column a row sits in can't be told from the text alone
+ * (early in the year, with few earnings rows, a deduction can start a line), but the
+ * sign can: current-period taxes and deductions are printed negative, earnings positive.
+ */
 function parseOlder(lines: string[]): PayStatementResult {
   const start = lines.findIndex((l) => /^statutory\b/i.test(l.trim()));
-  const header = lines.findIndex((l) => /\bthis\s+period\b/i.test(l));
+  if (start === -1) return { ok: false, error: "couldn't find the Statutory section." };
   const endRel = lines.slice(start + 1).findIndex((l) => /\bADP,?\s+Inc\b|^Deposited\b/i.test(l.trim()));
   const end = endRel === -1 ? lines.length : start + 1 + endRel;
-  if (start === -1) return { ok: false, error: "couldn't find the Statutory section." };
   const all = lines.slice(0, end).flatMap(segments);
   const gross = Math.abs(findSeg(all, /^gross pay$/i)?.nums[0] ?? 0);
   const net = findSeg(all, /^net pay$/i)?.nums[0];
   if (net === undefined) return { ok: false, error: "couldn't find the net pay." };
 
-  // Deductions sit in the right-hand column next to earnings (not the first run on those lines) and in the Statutory block.
-  const candidates = [
-    ...lines.slice(Math.max(header, 0) + 1, start).flatMap((l) => segments(l).slice(1)),
-    ...lines.slice(start + 1, end).flatMap(segments),
-  ].filter((s) => s.nums.length >= 2 && !/^(gross pay|net pay|net check|checking)\b/i.test(s.label));
   const taxLines: PayLine[] = [];
   const others: PayLine[] = [];
-  for (const s of candidates) {
-    const line = { label: tidy(s.label), amount: Math.abs(s.nums[0]) };
+  for (const s of all) {
+    if (s.nums.length < 2 || s.nums[0] >= 0 || /^(gross pay|net pay|net check|checking)\b/i.test(s.label)) continue;
+    const line = { label: tidy(s.label), amount: -s.nums[0] };
     if (TAX.test(s.label) && !NOT_TAX.test(s.label)) taxLines.push({ ...line, label: shortTax(s.label) });
     else others.push(line);
   }
   const taxTotal = round(taxLines.reduce((a, l) => a + l.amount, 0));
   const dedTotal = round(others.reduce((a, l) => a + l.amount, 0));
-  if (!close(gross - taxTotal - dedTotal, net)) return { ok: false, error: "gross pay minus taxes and deductions doesn't equal net pay." };
+  if (!close(gross - taxTotal - dedTotal, net)) return { ok: false, error: mismatch(gross, taxTotal, dedTotal, net) };
   const health = combine(others.filter((l) => HEALTH.test(l.label) && !NOT_HEALTH.test(l.label)));
-  return { ok: true, statement: finish(lines, gross, net, combine(taxLines), taxTotal, health) };
+  // Gross pay here includes vesting stock (paid in shares, not cash); a statement that is all stock is a vest.
+  const stock = all
+    .filter((s) => STOCK_EARNING.test(s.label) && s.nums.length >= 2 && s.nums[0] > 0)
+    .reduce((a, s) => a + s.nums[0], 0);
+  const statement = finish(lines, gross, net, combine(taxLines), taxTotal, health);
+  if (stock > 0 && close(gross, stock)) statement.stockVest = taxTotal > 0;
+  return { ok: true, statement };
 }
+
+const STOCK_EARNING = /\b(rest(ricted)? stock unit|rsu)\b/i;
+
+const fmt2 = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const mismatch = (gross: number, tax: number, ded: number, net: number) =>
+  `gross pay minus taxes and deductions doesn't equal net pay (read gross ${fmt2(gross)}, taxes ${fmt2(tax)}, deductions ${fmt2(ded)}, net ${fmt2(net)}).`;
 
 function finish(lines: string[], gross: number, net: number, taxes: PayLine[], taxTotal: number, health: PayLine[]): PayStatement {
   const healthTotal = round(health.reduce((a, l) => a + l.amount, 0));

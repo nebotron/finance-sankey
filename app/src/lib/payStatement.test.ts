@@ -124,9 +124,57 @@ describe('pay statements', () => {
     expect(s.taxes.map((t) => t.label)).toEqual(['Federal', 'Medicare', 'WA Cares', 'Paid medical leave']);
   });
 
+  it('reads an early-year statement in the older layout, where deductions can start a line', () => {
+    const january = [
+      'Earnings Statement',
+      'EXAMPLE  CORP.  Period Beginning:  12/21/2025',
+      'Pay Date:  01/02/2026',
+      'rate  salary/hours  this  period  year  to  date  this  period  year  to  date',
+      'Regular  4  000  00  4  000  00  Medical Premium  -54  00  54  00',
+      'Dp-Medical  -106  00  106  00',
+      'Trdl 401K  -1  000  00  1  000  00',
+      'Gross Pay  $4  000  00  4  000  00',
+      'Net Pay  $1  892  00',
+      'Checking 1  -1  892  00',
+      'Statutory',
+      'Federal Income Tax  -600  00  600  00',
+      'Social Security Tax  -248  00  248  00',
+      'Medicare Tax  -58  00  58  00',
+      'WA Paid Family Leave Ins  -42  00  42  00',
+      '2000  ADP,  Inc.',
+      'EXAMPLE CORP  Advice number:  00000000004',
+    ];
+    const s = ok(january);
+    expect(s).toMatchObject({ gross: 4000, net: 1892, taxTotal: 948, healthTotal: 160, stockVest: false });
+    expect(s.taxes.map((t) => t.label)).toEqual(['Federal', 'Social Security', 'Medicare', 'Paid family leave']);
+  });
+
+  it('treats an older-layout statement paid entirely in vesting stock as a vest', () => {
+    const vestOld = [
+      'Earnings Statement',
+      'EXAMPLE  CORP.  Period Beginning:  03/08/2026',
+      'Pay Date:  03/23/2026',
+      'rate  salary/hours  this  period  year  to  date  this  period  year  to  date',
+      'Rest Stock Unit  10  000  00  10  000  00  Rest Stock Unit  -7  550  00  7  550  00',
+      'Gross Pay  $10  000  00  60  000  00',
+      'Net Pay  $0  00',
+      'Statutory',
+      'Federal Income Tax  -2  200  00  9  000  00',
+      'Medicare Tax  -250  00  900  00',
+      '2000  ADP,  Inc.',
+      'EXAMPLE CORP  Advice number:  00000000005',
+    ];
+    const s = ok(vestOld);
+    expect(s).toMatchObject({ gross: 10000, net: 0, taxTotal: 2450, stockVest: true });
+    expect(payStatementRows(s)[0].description).toBe('Stock vest withheld for taxes · Example Corp');
+  });
+
   it('refuses a statement whose numbers do not add up', () => {
     const broken = regular.map((l) => (l.startsWith('Net  Pay') ? 'Net  Pay  2900.00  29188.00' : l));
-    expect(parsePayStatement(broken)).toEqual({ ok: false, error: "gross pay minus taxes and deductions doesn't equal net pay." });
+    expect(parsePayStatement(broken)).toEqual({
+      ok: false,
+      error: "gross pay minus taxes and deductions doesn't equal net pay (read gross 4,000.00, taxes 681.20, deductions 400.00, net 2,900.00).",
+    });
     expect(parsePayStatement(['Some other PDF', 'Statement date: 01/01/2026'])).toBeNull();
   });
 
