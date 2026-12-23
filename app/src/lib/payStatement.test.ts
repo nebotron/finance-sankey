@@ -132,20 +132,26 @@ describe('pay statements', () => {
       'rate  salary/hours  this  period  year  to  date  this  period  year  to  date',
       'Regular  4  000  00  4  000  00  Medical Premium  -54  00  54  00',
       'Dp-Medical  -106  00  106  00',
-      'Trdl 401K  -1  000  00  1  000  00',
-      'Gross Pay  $4  000  00  4  000  00',
-      'Net Pay  $1  892  00',
-      'Checking 1  -1  892  00',
+      'LTD Premium  10  37  10  37',
+      'Trdl 401K  -1  000  00*  1  000  00',
+      'Gross Pay  $4  010  37  4  010  37',
+      'Net Pay  $1  891  52',
+      'Checking 1  -1  891  52',
       'Statutory',
       'Federal Income Tax  -600  00  600  00',
       'Social Security Tax  -248  00  248  00',
       'Medicare Tax  -58  00  58  00',
       'WA Paid Family Leave Ins  -42  00  42  00',
+      // An imputed premium shows only this period's amount; the refund only a year-to-date total.
+      'LTD Premium  -10  37',
+      'Vision Premium  -0  48*  0  48',
+      'ESPP  REFUND  -500  00',
       '2000  ADP,  Inc.',
       'EXAMPLE CORP  Advice number:  00000000004',
     ];
     const s = ok(january);
-    expect(s).toMatchObject({ gross: 4000, net: 1892, taxTotal: 948, healthTotal: 160, stockVest: false });
+    expect(s).toMatchObject({ gross: 4010.37, net: 1891.52, taxTotal: 948, healthTotal: 160.48, stockVest: false });
+    expect(s.health.map((h) => h.label)).toEqual(['Dp-Medical', 'Medical Premium', 'Vision Premium']);
     expect(s.taxes.map((t) => t.label)).toEqual(['Federal', 'Social Security', 'Medicare', 'Paid family leave']);
   });
 
@@ -167,6 +173,26 @@ describe('pay statements', () => {
     const s = ok(vestOld);
     expect(s).toMatchObject({ gross: 10000, net: 0, taxTotal: 2450, stockVest: true });
     expect(payStatementRows(s)[0].description).toBe('Stock vest withheld for taxes · Example Corp');
+  });
+
+  it('reads an older-layout refund marked with a plus sign', () => {
+    const refund = [
+      'Earnings Statement',
+      'EXAMPLE  CORP.  Period Beginning:  03/08/2026',
+      'Pay Date:  03/23/2026',
+      'rate  salary/hours  this  period  year  to  date',
+      'Net Pay  $500  00',
+      'Checking 1  -500  00',
+      'Gross Pay  $0  00  60  000  00',
+      'Statutory',
+      'Federal Income Tax  9  000  00',
+      'ESPP  REFUND  -500  00',
+      'ESPP  REFUND  +500  00',
+      '2000  ADP,  Inc.',
+      'EXAMPLE CORP  Advice number:  00000000006',
+    ];
+    expect(ok(refund)).toMatchObject({ gross: 0, net: 500, taxTotal: 0, healthTotal: 0 });
+    expect(payStatementRows(ok(refund))).toEqual([]);
   });
 
   it('refuses a statement whose numbers do not add up', () => {

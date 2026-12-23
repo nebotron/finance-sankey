@@ -38,35 +38,37 @@ export type PayStatementResult = { ok: true; statement: PayStatement } | { ok: f
 interface Segment {
   label: string;
   nums: number[];
+  /** The first number was written with an explicit "+" (a current-period credit on the older layout). */
+  plus?: boolean;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const close = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
-/** "2232.25", "$5798.32", "15256.62-", "-1,501.11" */
-const DECIMAL = /^(-?)\$?(-?)(\d[\d,]*\.\d{2}|\.\d{2})(-?)$/;
+/** "2232.25", "$5798.32", "15256.62-", "-1,501.11", "+54.00*" (a trailing * marks pre-tax items) */
+const DECIMAL = /^([-+]?)\$?(-?)(\d[\d,]*\.\d{2}|\.\d{2})(-?)\*?$/;
 
 /**
  * Parses a number starting at tokens[i]. The older ADP layout prints amounts as
  * space-separated groups ("-4 293 08" is -4,293.08): a 1–3 digit group, any number of
  * 3-digit groups, then 2 digits of cents.
  */
-function readNumber(tokens: string[], i: number): { value: number; next: number } | null {
+function readNumber(tokens: string[], i: number): { value: number; next: number; plus: boolean } | null {
   const t = tokens[i];
   const d = DECIMAL.exec(t);
   if (d) {
-    const negative = !!(d[1] || d[2] || d[4]);
+    const negative = d[1] === '-' || !!d[2] || !!d[4];
     const v = Number(d[3].replace(/,/g, ''));
-    return { value: negative ? -v : v, next: i + 1 };
+    return { value: negative ? -v : v, next: i + 1, plus: d[1] === '+' };
   }
-  const first = /^(-?)\$?(\d{1,3})$/.exec(t);
+  const first = /^([-+]?)\$?(\d{1,3})$/.exec(t);
   if (!first) return null;
   let digits = first[2];
   let j = i + 1;
   while (j < tokens.length && /^\d{3}$/.test(tokens[j])) digits += tokens[j++];
-  if (j >= tokens.length || !/^\d{2}$/.test(tokens[j])) return null;
-  const v = Number(`${digits}.${tokens[j]}`);
-  return { value: first[1] ? -v : v, next: j + 1 };
+  if (j >= tokens.length || !/^\d{2}\*?$/.test(tokens[j])) return null;
+  const v = Number(`${digits}.${tokens[j].replace('*', '')}`);
+  return { value: first[1] === '-' ? -v : v, next: j + 1, plus: first[1] === '+' };
 }
 
 /** Splits a line into label/number runs, e.g. "Medicare 245.27 17975.71 PTO Accrued" → [Medicare: 245.27, 17975.71], [PTO Accrued: ]. */
@@ -75,15 +77,18 @@ export function segments(line: string): Segment[] {
   const out: Segment[] = [];
   let label: string[] = [];
   let nums: number[] = [];
+  let plus = false;
   const flush = () => {
-    if (label.length || nums.length) out.push({ label: label.join(' '), nums });
+    if (label.length || nums.length) out.push(plus ? { label: label.join(' '), nums, plus } : { label: label.join(' '), nums });
     label = [];
     nums = [];
+    plus = false;
   };
   let i = 0;
   while (i < tokens.length) {
     const n = readNumber(tokens, i);
     if (n) {
+      if (!nums.length) plus = n.plus;
       nums.push(n.value);
       i = n.next;
     } else {
@@ -190,7 +195,13 @@ function parseCurrent(lines: string[]): PayStatementResult {
  * Older ADP layout: taxes and deductions under "Statutory" and in the right-hand column
  * beside the earnings. Which column a row sits in can't be told from the text alone
  * (early in the year, with few earnings rows, a deduction can start a line), but the
- * sign can: current-period taxes and deductions are printed negative, earnings positive.
+ * sign can: current-period taxes and deductions are printed negative, earnings positive,
+ * and a current-period credit (such as an ESPP refund) with an explicit "+".
+ *
+ * A lone negative amount is ambiguous: "LTD Premium -10 37" is this period's deduction,
+ * "ESPP REFUND -2 627 01" a year-to-date total. So the reading that makes the statement
+ * balance is chosen, starting from rows with two amounts counted and lone ones not, and
+ * changing as few rows as possible.
  */
 function parseOlder(lines: string[]): PayStatementResult {
   const start = lines.findIndex((l) => /^statutory\b/i.test(l.trim()));
@@ -202,18 +213,47 @@ function parseOlder(lines: string[]): PayStatementResult {
   const net = findSeg(all, /^net pay$/i)?.nums[0];
   if (net === undefined) return { ok: false, error: "couldn't find the net pay." };
 
-  const taxLines: PayLine[] = [];
-  const others: PayLine[] = [];
-  for (const s of all) {
-    if (s.nums.length < 2 || s.nums[0] >= 0 || /^(gross pay|net pay|net check|checking)\b/i.test(s.label)) continue;
-    const line = { label: tidy(s.label), amount: -s.nums[0] };
-    if (TAX.test(s.label) && !NOT_TAX.test(s.label)) taxLines.push({ ...line, label: shortTax(s.label) });
-    else others.push(line);
+  interface Row extends PayLine {
+    tax: boolean;
+    counted: boolean;
   }
-  const taxTotal = round(taxLines.reduce((a, l) => a + l.amount, 0));
-  const dedTotal = round(others.reduce((a, l) => a + l.amount, 0));
-  if (!close(gross - taxTotal - dedTotal, net)) return { ok: false, error: mismatch(gross, taxTotal, dedTotal, net) };
-  const health = combine(others.filter((l) => HEALTH.test(l.label) && !NOT_HEALTH.test(l.label)));
+  const rows: Row[] = [];
+  for (const s of all) {
+    if (!s.nums.length || /^(gross pay|net pay|net check|checking)\b/i.test(s.label)) continue;
+    const tax = TAX.test(s.label) && !NOT_TAX.test(s.label);
+    const label = tax ? shortTax(s.label) : tidy(s.label);
+    // A "+" amount is a credit, which lowers deductions; it's always this period's.
+    if (s.plus) rows.push({ label, amount: -s.nums[0], tax, counted: true });
+    else if (s.nums[0] < 0) rows.push({ label, amount: -s.nums[0], tax, counted: s.nums.length >= 2 });
+  }
+
+  const balances = (flip: Set<number>) => {
+    let t = 0;
+    let d = 0;
+    rows.forEach((r, i) => {
+      if (r.counted === flip.has(i)) return;
+      if (r.tax) t += r.amount;
+      else d += r.amount;
+    });
+    return close(gross - t - d, net);
+  };
+  const solutions = flipsThatBalance(rows.length, balances);
+  if (!solutions.length) {
+    const t = rows.filter((r) => r.counted && r.tax).reduce((a, r) => a + r.amount, 0);
+    const d = rows.filter((r) => r.counted && !r.tax).reduce((a, r) => a + r.amount, 0);
+    return { ok: false, error: mismatch(gross, t, d, net) };
+  }
+  const readings = solutions.map((flip) => {
+    const used = rows.filter((r, i) => r.counted !== flip.has(i));
+    const taxLines = used.filter((r) => r.tax).map(({ label, amount }) => ({ label, amount }));
+    const health = combine(used.filter((r) => !r.tax && HEALTH.test(r.label) && !NOT_HEALTH.test(r.label)).map(({ label, amount }) => ({ label, amount })));
+    return { taxLines, taxTotal: round(taxLines.reduce((a, l) => a + l.amount, 0)), health };
+  });
+  const healthSum = (h: PayLine[]) => round(h.reduce((a, l) => a + l.amount, 0));
+  if (readings.some((r) => r.taxTotal !== readings[0].taxTotal || healthSum(r.health) !== healthSum(readings[0].health))) {
+    return { ok: false, error: 'the amounts can be read more than one way, giving different taxes or health premiums.' };
+  }
+  const { taxLines, taxTotal, health } = readings[0];
   // Gross pay here includes vesting stock (paid in shares, not cash); a statement that is all stock is a vest.
   const stock = all
     .filter((s) => STOCK_EARNING.test(s.label) && s.nums.length >= 2 && s.nums[0] > 0)
@@ -221,6 +261,27 @@ function parseOlder(lines: string[]): PayStatementResult {
   const statement = finish(lines, gross, net, combine(taxLines), taxTotal, health);
   if (stock > 0 && close(gross, stock)) statement.stockVest = taxTotal > 0;
   return { ok: true, statement };
+}
+
+/**
+ * Smallest sets of row indexes (up to 4) whose reading must be flipped for `balances`
+ * to hold; all sets of that smallest size are returned so ambiguity can be detected.
+ */
+function flipsThatBalance(n: number, balances: (flip: Set<number>) => boolean, maxFlips = 4): Set<number>[] {
+  for (let k = 0; k <= Math.min(maxFlips, n); k++) {
+    const found: Set<number>[] = [];
+    const pick = (from: number, chosen: number[]) => {
+      if (chosen.length === k) {
+        const set = new Set(chosen);
+        if (balances(set)) found.push(set);
+        return;
+      }
+      for (let i = from; i < n; i++) pick(i + 1, [...chosen, i]);
+    };
+    pick(0, []);
+    if (found.length) return found;
+  }
+  return [];
 }
 
 const STOCK_EARNING = /\b(rest(ricted)? stock unit|rsu)\b/i;
