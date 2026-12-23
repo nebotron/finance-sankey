@@ -316,6 +316,19 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
                   <td className="nowrap">{t.date}</td>
                   <td className="desc">
                     {t.description}
+                    <a
+                      className="search-link"
+                      href={`https://www.google.com/search?q=${encodeURIComponent(t.description)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Search Google for this transaction (opens a new tab)"
+                      aria-label={`Search Google for ${t.description}`}
+                    >
+                      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                        <circle cx="6.5" cy="6.5" r="4.5" />
+                        <path d="M10 10l4 4" />
+                      </svg>
+                    </a>
                     {matchedTransfers.has(t.id) && (
                       <span className="tag matched-tag" title="Paired with an equal and opposite transaction up to 4 days apart; excluded from totals">
                         matched transfer
