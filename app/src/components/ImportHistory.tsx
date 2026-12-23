@@ -2,7 +2,7 @@ import { Select } from './Findable';
 import { useMemo } from 'react';
 import type { AppState } from '../types';
 import type { Updater } from '../App';
-import { describeRange, forgetImport, moveImport, undoImport } from '../lib/imports';
+import { describeRange, moveImport, removeImport } from '../lib/imports';
 import { fmtMoneyExact } from '../lib/format';
 import type { TxFilter } from './TransactionsView';
 
@@ -14,7 +14,6 @@ interface Props {
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 const fmtClock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-const fmtTime = (iso: string) => `${fmtDay(iso)}, ${fmtClock(iso)}`;
 
 export function ImportHistory({ state, update, onShowTransactions }: Props) {
   const remaining = useMemo(() => {
@@ -73,7 +72,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                 const accountGone = !accountIds.has(r.accountId);
                 const range = describeRange(r.dateFrom, r.dateTo);
                 return (
-                  <tr key={r.id} className={r.removedAt ? 'removed-row' : ''}>
+                  <tr key={r.id}>
                     <td className="nowrap">
                       {fmtDay(r.at)}
                       <div className="small muted">{fmtClock(r.at)}</div>
@@ -83,7 +82,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                       {r.source === 'sample' && <span className="tag"> sample</span>}
                     </td>
                     <td className="nowrap">
-                      {!r.removedAt && left > 0 && state.accounts.length > 1 ? (
+                      {left > 0 && state.accounts.length > 1 ? (
                         <Select
                           className="account-select"
                           aria-label={`Account for ${r.fileName}`}
@@ -121,44 +120,31 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                     <td className="num">{r.rows}</td>
                     <td className="num">
                       {r.added}
-                      {!r.removedAt && !accountGone && left !== r.added && <div className="small muted">{left} remain</div>}
+                      {!accountGone && left !== r.added && <div className="small muted">{left} remain</div>}
                     </td>
                     <td className="num">{r.duplicates}</td>
                     <td className="num">{r.skipped}</td>
                     <td className={`num nowrap ${r.net >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(r.net)}</td>
                     <td className="nowrap actions">
-                      {r.removedAt || left === 0 ? (
-                        <>
-                          {r.removedAt && (
-                            <span className="small muted" title={fmtTime(r.removedAt)}>
-                              Removed {fmtDay(r.removedAt)}
-                            </span>
-                          )}
-                          <button
-                            className="link-btn danger undo-btn"
-                            title="Delete this entry from the import history"
-                            onClick={() => update((s) => forgetImport(s, r.id))}
-                          >
-                            Clear
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button className="link-btn" onClick={() => onShowTransactions({ importId: r.id })}>
-                            View
-                          </button>
-                          <button
-                            className="link-btn danger undo-btn"
-                            onClick={() => {
-                              if (confirm(`Remove the import of "${r.fileName}"? This deletes the ${left} transactions it added.`)) {
-                                update((s) => undoImport(s, r.id));
-                              }
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </>
+                      {left > 0 && (
+                        <button className="link-btn" onClick={() => onShowTransactions({ importId: r.id })}>
+                          View
+                        </button>
                       )}
+                      <button
+                        className="link-btn danger undo-btn"
+                        onClick={() => {
+                          // Nothing to lose when none of its transactions are left, so don't ask.
+                          if (
+                            left === 0 ||
+                            confirm(`Remove the import of "${r.fileName}"? This deletes the ${left} transaction${left === 1 ? '' : 's'} it added.`)
+                          ) {
+                            update((s) => removeImport(s, r.id));
+                          }
+                        }}
+                      >
+                        Remove
+                      </button>
                     </td>
                   </tr>
                 );

@@ -1,5 +1,5 @@
 import { get, set, del } from 'idb-keyval';
-import type { AppState, Category } from '../types';
+import type { AppState, Category, ImportRecord } from '../types';
 import { normalizeRule } from './categorize';
 import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXCLUDED_ID, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
 
@@ -31,7 +31,7 @@ export function normalizeState(raw: unknown): AppState {
     categories: Array.isArray(s.categories) && s.categories.length ? s.categories : base.categories,
     rules: Array.isArray(s.rules) ? s.rules.map(normalizeRule) : base.rules,
     mappings: s.mappings && typeof s.mappings === 'object' ? s.mappings : {},
-    imports: Array.isArray(s.imports) ? s.imports : [],
+    imports: Array.isArray(s.imports) ? dropRemovedImports(s.imports) : [],
   };
   const version = typeof s.version === 'number' ? s.version : 1;
   if (version < 2) state.categories = addExpensesGroup(state.categories as LegacyCategory[]);
@@ -46,6 +46,11 @@ export function normalizeState(raw: unknown): AppState {
     }
   }
   return state;
+}
+
+/** Older versions kept removed imports in the history, marked with `removedAt`; they no longer belong there. */
+export function dropRemovedImports(imports: ImportRecord[]): ImportRecord[] {
+  return imports.filter((r) => !(r as ImportRecord & { removedAt?: string }).removedAt);
 }
 
 /** Categories as saved before version 3, when each had an income/expense/transfer kind. */

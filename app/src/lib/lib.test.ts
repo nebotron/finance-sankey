@@ -149,11 +149,11 @@ describe('suggestPattern', () => {
   });
 });
 
-import { applyImport, describeRange, forgetImport, moveImport, undoImport } from './imports';
+import { applyImport, describeRange, moveImport, removeImport } from './imports';
 import { emptyState } from './defaults';
 
 describe('import history', () => {
-  it('records counts, dedupes on re-import, and undo removes only that import', () => {
+  it('records counts, dedupes on re-import, and removing an import deletes only it and its entry', () => {
     let s: AppState = { ...emptyState(), accounts: [{ id: 'a', name: 'Card', type: 'credit' }] };
     const rows = [
       { date: '2026-01-02', description: 'X', amount: -10 },
@@ -169,9 +169,15 @@ describe('import history', () => {
     expect(second.record).toMatchObject({ added: 1, duplicates: 2, net: -4 });
     expect(s.imports.map((r) => r.fileName)).toEqual(['jan-feb.csv', 'jan.csv']);
 
-    s = undoImport(s, first.record.id);
+    s = removeImport(s, first.record.id);
     expect(s.transactions.map((t) => t.description)).toEqual(['Z']);
-    expect(s.imports.find((r) => r.id === first.record.id)?.removedAt).toBeTruthy();
+    expect(s.imports.map((r) => r.fileName)).toEqual(['jan-feb.csv']);
+  });
+
+  it('drops imports that older versions kept in the history as removed', () => {
+    const s = applyImport(emptyState(), { fileName: 'jan.csv', source: 'file', accountId: 'a', rows: [], skipped: 0 }).state;
+    const old = { ...s, imports: [...s.imports, { ...s.imports[0], id: 'gone', removedAt: '2026-01-01T00:00:00Z' }] };
+    expect(normalizeState(old).imports).toEqual(s.imports);
   });
 });
 
@@ -273,7 +279,7 @@ describe('monthlySeries', () => {
   });
 });
 
-describe('moveImport and forgetImport', () => {
+describe('moveImport', () => {
   it('moves an import to another account, dropping duplicates there', () => {
     let s: AppState = {
       ...emptyState(),
@@ -294,9 +300,7 @@ describe('moveImport and forgetImport', () => {
     expect(res.state.transactions).toHaveLength(2);
     expect(res.state.imports.find((r) => r.id === wrong.record.id)).toMatchObject({ accountId: 'b', accountName: 'Checking' });
 
-    const undone = undoImport(res.state, wrong.record.id);
-    expect(forgetImport(undone, wrong.record.id).imports.map((r) => r.fileName)).toEqual(['b.csv']);
-    expect(forgetImport(res.state, wrong.record.id).imports).toHaveLength(2);
+    expect(removeImport(res.state, wrong.record.id).imports.map((r) => r.fileName)).toEqual(['b.csv']);
   });
 
   it('describes time ranges', () => {
