@@ -1,5 +1,5 @@
 import type { Account, AppState, Category, ColumnMapping, ImportRecord, Rule, Transaction } from '../types';
-import { normalizeState } from './storage';
+import { dropRemovedImports, normalizeState } from './storage';
 import { normalizeRule } from './categorize';
 
 /**
@@ -182,7 +182,7 @@ export function parseBackup(text: string): ParsedBackup {
 
   const accounts = pick(data.accounts, isAccount, invalid, 'accounts');
   const transactions = pick(data.transactions, isTransaction, invalid, 'transactions');
-  const imports = pick(data.imports, isImport, invalid, 'imports');
+  const imports = dropRemovedImports(pick(data.imports, isImport, invalid, 'imports'));
   const mappings: Record<string, ColumnMapping> = {};
   if (isObj(data.mappings)) {
     let bad = 0;

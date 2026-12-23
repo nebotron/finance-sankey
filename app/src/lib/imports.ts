@@ -42,12 +42,12 @@ export function applyImport(state: AppState, input: ImportInput, now = new Date(
   };
 }
 
-/** Removes the transactions an import added and marks it as undone in the history. */
-export function undoImport(state: AppState, importId: string, now = new Date()): AppState {
+/** Removes an import entirely: the transactions it added and its entry in the history. */
+export function removeImport(state: AppState, importId: string): AppState {
   return {
     ...state,
     transactions: state.transactions.filter((t) => t.importId !== importId),
-    imports: state.imports.map((r) => (r.id === importId ? { ...r, removedAt: now.toISOString() } : r)),
+    imports: state.imports.filter((r) => r.id !== importId),
   };
 }
 
@@ -78,12 +78,6 @@ export function moveImport(
     moved: kept.length,
     duplicates: rederived.length - kept.length,
   };
-}
-
-/** Deletes an import's entry from the history (only once it has no transactions left). */
-export function forgetImport(state: AppState, importId: string): AppState {
-  if (state.transactions.some((t) => t.importId === importId)) return state;
-  return { ...state, imports: state.imports.filter((r) => r.id !== importId) };
 }
 
 /** "Jan 2 – Mar 31, 2026" plus a rough length such as "3 months" or "12 days". */

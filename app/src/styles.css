@@ -573,12 +573,6 @@ button:disabled {
 .history-table .actions .link-btn + .link-btn {
   margin-left: 12px;
 }
-.removed-row td {
-  color: var(--text-secondary);
-}
-.removed-row td:not(:last-child) {
-  text-decoration: line-through;
-}
 
 .cat-cell select.uncat { color: var(--text-secondary); font-style: italic; }
 .tag.rule-tag { cursor: pointer; }

@@ -44,8 +44,6 @@ export interface ImportRecord {
   dateTo: string;
   /** Net of the added transactions (money in minus money out). */
   net: number;
-  /** Set when the user undoes this import. */
-  removedAt?: string;
 }
 
 export interface Category {
