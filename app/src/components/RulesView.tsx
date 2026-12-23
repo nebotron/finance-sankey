@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
-import type { AppState, Rule, RuleDirection } from '../types';
+import { Input } from './Findable';
+import { useMemo } from 'react';
+import type { AppState, Rule } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
-import { ruleMatches } from '../lib/categorize';
+import { normalizePattern, ruleMatches } from '../lib/categorize';
 import { defaultRules, uid } from '../lib/defaults';
-import { CategorySelect } from './CategorySelect';
+import { CategorySelect, categoryCreator } from './CategorySelect';
 import type { TxFilter } from './TransactionsView';
+import { usePersistentState } from '../lib/persist';
 
 interface Props {
   state: AppState;
@@ -15,8 +17,7 @@ interface Props {
 }
 
 export function RulesView({ state, categorized, update, onShowTransactions }: Props) {
-  const [query, setQuery] = useState('');
-  const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
+  const [query, setQuery] = usePersistentState('rules-search', '');
 
   // "Applied" = transactions where this rule is the winning (first) match.
   const applied = useMemo(() => {
@@ -29,11 +30,11 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
     const m = new Map<string, number>();
     for (const r of state.rules) {
       let n = 0;
-      for (const t of state.transactions) if (ruleMatches(r, t, accounts.get(t.accountId))) n++;
+      for (const t of state.transactions) if (ruleMatches(r, t)) n++;
       m.set(r.id, n);
     }
     return m;
-  }, [state.rules, state.transactions, accounts]);
+  }, [state.rules, state.transactions]);
 
   const setRule = (id: string, patch: Partial<Rule>) =>
     update((s) => ({ ...s, rules: s.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
@@ -49,7 +50,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
   const add = () =>
     update((s) => ({
       ...s,
-      rules: [{ id: uid('rule'), pattern: query.trim(), categoryId: s.categories[0]?.id ?? '', scope: 'any', direction: 'any' }, ...s.rules],
+      rules: [{ id: uid('rule'), pattern: normalizePattern(query.trim()), categoryId: s.categories[0]?.id ?? '' }, ...s.rules],
     }));
 
   const q = query.trim().toLowerCase();
@@ -64,22 +65,22 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
         <h2>Tagging rules</h2>
         <p className="muted">
           Each rule tags transactions whose description <em>contains</em> the text (case-insensitive). Rules are checked top to bottom and
-          the <strong>first match wins</strong>, so put specific patterns (“uber eats”) above general ones (“uber”). Every transaction's category
-          comes from these rules; anything unmatched is “Uncategorized” or “Other income”. The quickest way to add a rule is from the
-          Transactions tab: search for text, or click “add rule” on a transaction.
+          the <strong>first match wins</strong>, so put specific patterns (“uber eats”) above general ones (“uber”). A category set by hand on a
+          single transaction overrides all rules; anything else unmatched is “Uncategorized” or “Other income”. The quickest way to add a
+          rule is from the Transactions tab: search for text, or click “add rule” on a transaction.
         </p>
         <div className="filters">
           <label className="field grow">
             <span>Filter rules</span>
-            <input type="search" placeholder="pattern or category" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Input type="search" placeholder="pattern or category" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
           <button className="primary" onClick={add}>
-            + Add rule{query.trim() ? ` “${query.trim()}”` : ''}
+            + Add rule{query.trim() ? ` “${normalizePattern(query.trim())}”` : ''}
           </button>
           <button
             className="secondary"
             onClick={() => {
-              if (confirm('Replace all your rules with the built-in defaults? Your custom rules will be lost.')) {
+              if (confirm('Replace all your rules with the built-in defaults? Your custom rules will be lost. Categories set by hand on transactions are kept.')) {
                 update((s) => ({ ...s, rules: defaultRules() }));
               }
             }}
@@ -94,8 +95,6 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                 <th>#</th>
                 <th>Description contains</th>
                 <th>Category</th>
-                <th>Accounts</th>
-                <th>Direction</th>
                 <th className="num" title="Transactions this rule decides (first match) / all transactions it matches">
                   Applied / matches
                 </th>
@@ -110,49 +109,26 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                   <tr key={r.id} className={!r.pattern.trim() ? 'warn-row' : ''}>
                     <td className="muted">{idx + 1}</td>
                     <td>
-                      <input
+                      <Input
                         className="pattern"
                         value={r.pattern}
                         placeholder="text to match"
-                        onChange={(e) => setRule(r.id, { pattern: e.target.value })}
+                        onChange={(e) => setRule(r.id, { pattern: normalizePattern(e.target.value) })}
                         aria-label="Pattern"
                       />
                     </td>
                     <td>
-                      <CategorySelect categories={state.categories} value={r.categoryId} onChange={(v) => setRule(r.id, { categoryId: v })} ariaLabel="Category" />
-                    </td>
-                    <td>
-                      <select value={r.scope} onChange={(e) => setRule(r.id, { scope: e.target.value })} aria-label="Account scope">
-                        <option value="any">Any account</option>
-                        <optgroup label="Account type">
-                          <option value="credit">Credit cards</option>
-                          <option value="bank">Bank accounts</option>
-                          <option value="investment">Investment accounts</option>
-                        </optgroup>
-                        {state.accounts.length > 0 && (
-                          <optgroup label="Specific account">
-                            {state.accounts.map((acc) => (
-                              <option key={acc.id} value={`acct:${acc.id}`}>
-                                {acc.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </select>
-                    </td>
-                    <td>
-                      <select value={r.direction} onChange={(e) => setRule(r.id, { direction: e.target.value as RuleDirection })} aria-label="Direction">
-                        <option value="any">In or out</option>
-                        <option value="out">Money out</option>
-                        <option value="in">Money in</option>
-                      </select>
+                      <CategorySelect categories={state.categories} value={r.categoryId} onChange={(v) => setRule(r.id, { categoryId: v })}
+                        ariaLabel="Category"
+                        onCreate={categoryCreator(state.categories, update)}
+                      />
                     </td>
                     <td className="num">
                       <button
                         className="link-btn"
                         disabled={!m}
                         onClick={() => onShowTransactions({ search: r.pattern })}
-                        title={m > a ? `${m - a} matching transactions are decided by an earlier rule` : 'Show matching transactions'}
+                        title={m > a ? `${m - a} matching transactions are decided by an earlier rule or a category set by hand` : 'Show matching transactions'}
                       >
                         {a} / {m}
                       </button>

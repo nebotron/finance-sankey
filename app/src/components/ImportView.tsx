@@ -1,3 +1,4 @@
+import { Select, Input } from './Findable';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountType, AppState, ColumnMapping } from '../types';
 import type { Updater } from '../App';
@@ -5,9 +6,14 @@ import { applyMapping, guessMapping, headerSignature, parseCsvText, toTransactio
 import { applyImport } from '../lib/imports';
 import { uid } from '../lib/defaults';
 import { loadSampleData } from '../lib/samples';
+import { accountNameError } from '../lib/accounts';
 import { ImportHistory } from './ImportHistory';
 import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
+import { pdfToLines } from '../lib/pdf';
+import { cardStatementsToRows, parseVenmoCardStatement, type CardStatement } from '../lib/venmoCard';
+import { applyPayStatements, parsePayStatement, uniqueStatements, type PayStatement } from '../lib/payStatement';
+import { expandFiles, filesFromDrop } from '../lib/files';
 
 interface Props {
   state: AppState;
@@ -19,6 +25,34 @@ interface Props {
 interface PendingFile {
   name: string;
   rows: string[][];
+  /** Account to suggest when the file's source is known (e.g. Venmo Credit Card PDFs). */
+  account?: { name: string; type: AccountType };
+  notes?: { kind: 'success' | 'error'; text: string }[];
+}
+
+const isPdf = (f: File) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+
+/** Queues Venmo Credit Card statements dropped together as one file, with a check of their totals and coverage. */
+function statementsToPending(statements: CardStatement[], names: string[]): PendingFile {
+  const unique = [...new Map(statements.map((s) => [`${s.start}|${s.end}`, s])).values()].sort((a, b) => a.start.localeCompare(b.start));
+  const notes: NonNullable<PendingFile['notes']> = [];
+  const unbalanced = unique.filter((s) => s.balanced === false).map((s) => s.end);
+  const unchecked = unique.filter((s) => s.balanced === null).map((s) => s.end);
+  const gaps = unique.slice(1).flatMap((s, i) => (s.start > unique[i].end ? [`${unique[i].end} and ${s.start}`] : []));
+  const span = `${unique.length} statement${unique.length > 1 ? 's' : ''} from ${unique[0].start} to ${unique[unique.length - 1].end}`;
+  if (unbalanced.length) {
+    notes.push({ kind: 'error', text: `The transactions read don't add up to the balance on the statement${unbalanced.length > 1 ? 's' : ''} ending ${unbalanced.join(', ')}. Check them against the PDF before importing.` });
+  }
+  if (unchecked.length) notes.push({ kind: 'error', text: `Couldn't find the balances to check the statement${unchecked.length > 1 ? 's' : ''} ending ${unchecked.join(', ')}.` });
+  if (gaps.length) notes.push({ kind: 'error', text: `Missing statements between ${gaps.join('; ')}.` });
+  if (!unbalanced.length && !unchecked.length) notes.unshift({ kind: 'success', text: `Read ${span}; the transactions add up to the statement balance${unique.length > 1 ? 's' : ''}.` });
+  else notes.unshift({ kind: 'success', text: `Read ${span}.` });
+  return {
+    name: names.length === 1 ? names[0] : `Venmo Credit Card statements (${names.length} PDFs)`,
+    rows: cardStatementsToRows(unique),
+    account: { name: 'Venmo Credit Card', type: 'credit' },
+    notes,
+  };
 }
 
 const TYPE_LABEL: Record<AccountType, string> = {
@@ -39,23 +73,75 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const addFiles = async (files: FileList | File[]) => {
     setError(null);
     const out: PendingFile[] = [];
-    for (const f of Array.from(files)) {
-      if (!/\.(csv|txt|tsv)$/i.test(f.name) && f.type && !/csv|text/.test(f.type)) {
-        setError(`${f.name}: only CSV files are supported. Most banks offer a CSV export under "Download transactions".`);
-        continue;
+    const errors: string[] = [];
+    const statements: CardStatement[] = [];
+    const statementNames: string[] = [];
+    const payStatements: PayStatement[] = [];
+    setBusy(true);
+    try {
+      const expanded = await expandFiles(Array.from(files));
+      errors.push(...expanded.errors);
+      for (const f of expanded.files) {
+        if (isPdf(f)) {
+          try {
+            const lines = await pdfToLines(await f.arrayBuffer());
+            const pay = parsePayStatement(lines);
+            if (pay) {
+              if (pay.ok) payStatements.push(pay.statement);
+              else errors.push(`${f.name}: pay statement not imported: ${pay.error}`);
+              continue;
+            }
+            const s = parseVenmoCardStatement(lines);
+            if (s) {
+              statements.push(s);
+              statementNames.push(f.name);
+            } else {
+              errors.push(`${f.name}: not a recognized statement. PDF import reads ADP pay statements and Venmo Credit Card statements; for other accounts, download a CSV.`);
+            }
+          } catch (e) {
+            errors.push(`${f.name}: couldn't read this PDF (${(e as Error).message}).`);
+          }
+          continue;
+        }
+        if (!/\.(csv|txt|tsv)$/i.test(f.name) && f.type && !/csv|text/.test(f.type)) {
+          errors.push(`${f.name}: only CSV files, zip archives and PDF statements (ADP pay statements, Venmo Credit Card) are supported. Most banks offer a CSV export under "Download transactions".`);
+          continue;
+        }
+        const rows = parseCsvText(await f.text());
+        if (rows.length < 2) {
+          errors.push(`${f.name}: no rows found.`);
+          continue;
+        }
+        out.push({ name: f.name, rows });
       }
-      const rows = parseCsvText(await f.text());
-      if (rows.length < 2) {
-        setError(`${f.name}: no rows found.`);
-        continue;
-      }
-      out.push({ name: f.name, rows });
+      if (statements.length) out.push(statementsToPending(statements, statementNames));
+      if (payStatements.length) importPayStatements(payStatements);
+    } finally {
+      setBusy(false);
     }
+    setError(errors.length ? errors.join(' ') : null);
     setQueue((q) => [...q, ...out]);
+  };
+
+  /** Pay statements need no column mapping or account choice, so they're imported straight away. */
+  const importPayStatements = (list: PayStatement[]) => {
+    const unique = uniqueStatements(list);
+    const name = unique.length === 1 ? `Pay statement ${unique[0].payDate}` : `Pay statements (${unique.length})`;
+    const { record } = applyPayStatements(state, unique, name);
+    const range = unique.length === 1 ? unique[0].payDate : `${unique[0].payDate} to ${unique[unique.length - 1].payDate}`;
+    const tax = unique.reduce((a, s) => a + s.taxTotal, 0);
+    const health = unique.reduce((a, s) => a + s.healthTotal, 0);
+    update((s) => applyPayStatements(s, unique, name).state);
+    setLog((l) => [
+      ...l,
+      `${unique.length} pay statement${unique.length > 1 ? 's' : ''} (${range}): ${fmtMoneyExact(tax)} tax and ${fmtMoneyExact(health)} health premiums withheld. ` +
+        `${record.added} transactions added to Payroll${record.duplicates ? `, ${record.duplicates} already imported` : ''}.`,
+    ]);
   };
 
   const current = queue[0];
@@ -66,7 +152,8 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
         <h2>Import transactions</h2>
         <p className="muted">
           Download a CSV of transactions from each account (credit cards, checking/savings, brokerage) and drop it here. Files are read
-          locally by your browser and never leave this device. Re-importing an overlapping date range is safe — duplicates are skipped.
+          locally by your browser and never leave this device. Venmo Credit Card statements can be dropped in as PDFs (all months at
+          once is fine), since Venmo offers no CSV for the card. Re-importing an overlapping date range is safe — duplicates are skipped.
         </p>
         <label
           className={`dropzone${dragging ? ' dragging' : ''}`}
@@ -78,12 +165,37 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            addFiles(e.dataTransfer.files);
+            filesFromDrop(e.dataTransfer).then(addFiles, (err) => setError(String(err?.message ?? err)));
           }}
         >
-          <input type="file" accept=".csv,.tsv,.txt,text/csv" multiple onChange={(e) => e.target.files && addFiles(e.target.files)} />
-          <strong>Choose CSV files</strong> or drag them here
+          <Input
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv,.pdf,application/pdf,.zip,application/zip"
+            multiple
+            onChange={(e) => {
+              if (e.target.files) addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          {busy ? <strong>Reading files…</strong> : <><strong>Choose files</strong> (CSV, PDF or zip) or drag files and folders here</>}
         </label>
+        <p className="small muted">
+          Or{' '}
+          <label className="link-btn folder-pick">
+            choose a whole folder
+            <input
+              type="file"
+              multiple
+              {...{ webkitdirectory: '' }}
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          . ADP pay statements are imported straight into a Payroll account: the taxes and health premiums withheld from each paycheck
+          count as income and as Taxes and Health spending.
+        </p>
         <p className="small muted">
           Just exploring?{' '}
           <button
@@ -146,9 +258,15 @@ interface MapperProps {
 
 function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
   const baseName = file.name.replace(/\.[^.]+$/, '');
-  const [accountId, setAccountId] = useState<string>(state.accounts.length ? state.accounts[0].id : '__new');
-  const [newName, setNewName] = useState(baseName);
-  const [newType, setNewType] = useState<AccountType>(guessType(baseName));
+  const [accountId, setAccountId] = useState<string>(() => {
+    if (file.account) {
+      const wanted = file.account.name.toLowerCase();
+      return state.accounts.find((a) => a.name.toLowerCase() === wanted)?.id ?? '__new';
+    }
+    return state.accounts.length ? state.accounts[0].id : '__new';
+  });
+  const [newName, setNewName] = useState(file.account?.name ?? baseName);
+  const [newType, setNewType] = useState<AccountType>(file.account?.type ?? guessType(baseName));
   const accountType = accountId === '__new' ? newType : state.accounts.find((a) => a.id === accountId)?.type ?? 'credit';
 
   const [mapping, setMapping] = useState<ColumnMapping>(() => {
@@ -176,7 +294,8 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
   const dupes = accountId === '__new' ? 0 : txs.filter((t) => existing.has(t.id)).length;
   const inflow = parsed.rows.filter((r) => r.amount > 0).reduce((a, r) => a + r.amount, 0);
   const outflow = parsed.rows.filter((r) => r.amount < 0).reduce((a, r) => a + r.amount, 0);
-  const valid = mapping.date !== -1 && mapping.description.length > 0 && (mapping.amount !== -1 || mapping.debit !== -1 || mapping.credit !== -1);
+  const newNameError = accountId === '__new' ? accountNameError(state, newName) : null;
+  const valid = !newNameError && mapping.date !== -1 && mapping.description.length > 0 && (mapping.amount !== -1 || mapping.debit !== -1 || mapping.credit !== -1);
 
   const set = (patch: Partial<ColumnMapping>) => setMapping((m) => ({ ...m, ...patch }));
 
@@ -187,7 +306,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
       let id = accountId;
       if (accountId === '__new') {
         id = uid('acct');
-        next = { ...next, accounts: [...next.accounts, { id, name: newName.trim() || baseName, type: newType }] };
+        next = { ...next, accounts: [...next.accounts, { id, name: newName.trim(), type: newType }] };
       }
       next = applyImport(next, { fileName: file.name, source: 'file', accountId: id, rows: parsed.rows, skipped: parsed.skipped }).state;
       return { ...next, mappings: { ...next.mappings, [sig]: mapping } };
@@ -203,35 +322,42 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
         </h2>
       </div>
 
+      {file.notes?.map((n, i) => (
+        <div key={i} className={`banner ${n.kind}`}>
+          {n.text}
+        </div>
+      ))}
+
       <div className="mapper-grid">
         <fieldset>
           <legend>Account</legend>
           <label className="field">
             <span>Import into</span>
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               {state.accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({TYPE_LABEL[a.type]})
                 </option>
               ))}
               <option value="__new">+ New account…</option>
-            </select>
+            </Select>
           </label>
           {accountId === '__new' && (
             <>
               <label className="field">
                 <span>Account name</span>
-                <input value={newName} onChange={(e) => setNewName(e.target.value)} />
+                <Input value={newName} aria-invalid={newNameError ? true : undefined} onChange={(e) => setNewName(e.target.value)} />
               </label>
+              {newNameError && <div className="small danger">{newNameError}</div>}
               <label className="field">
                 <span>Type</span>
-                <select value={newType} onChange={(e) => setNewType(e.target.value as AccountType)}>
+                <Select value={newType} onChange={(e) => setNewType(e.target.value as AccountType)}>
                   {(Object.keys(TYPE_LABEL) as AccountType[]).map((t) => (
                     <option key={t} value={t}>
                       {TYPE_LABEL[t]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </>
           )}
@@ -241,13 +367,13 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           <legend>Columns</legend>
           <label className="field">
             <span>Header row</span>
-            <select value={mapping.headerRow} onChange={(e) => set({ headerRow: Number(e.target.value) })}>
+            <Select value={mapping.headerRow} onChange={(e) => set({ headerRow: Number(e.target.value) })}>
               {file.rows.slice(0, 25).map((r, i) => (
                 <option key={i} value={i}>
                   Row {i + 1}: {r.filter(Boolean).slice(0, 4).join(', ').slice(0, 60)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <ColSelect label="Date" value={mapping.date} options={colOptions} onChange={(v) => set({ date: v })} />
           <div className="field">
@@ -255,7 +381,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             <div className="checks">
               {colOptions.map((o) => (
                 <label key={o.i} className="chip">
-                  <input
+                  <Input
                     type="checkbox"
                     checked={mapping.description.includes(o.i)}
                     onChange={(e) =>
@@ -277,7 +403,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           <legend>Amounts</legend>
           <label className="field">
             <span>Format</span>
-            <select
+            <Select
               value={mapping.amount !== -1 ? 'single' : 'split'}
               onChange={(e) =>
                 e.target.value === 'single'
@@ -287,7 +413,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             >
               <option value="single">One signed amount column</option>
               <option value="split">Separate debit & credit columns</option>
-            </select>
+            </Select>
           </label>
           {mapping.amount !== -1 ? (
             <ColSelect label="Amount" value={mapping.amount} options={colOptions} onChange={(v) => set({ amount: v })} />
@@ -298,7 +424,7 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
             </>
           )}
           <label className="inline-check">
-            <input type="checkbox" checked={mapping.invert} onChange={(e) => set({ invert: e.target.checked })} />
+            <Input type="checkbox" checked={mapping.invert} onChange={(e) => set({ invert: e.target.checked })} />
             Flip signs (use if purchases show as positive)
           </label>
           <p className="small muted">
@@ -362,14 +488,14 @@ function ColSelect({
   return (
     <label className="field">
       <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      <Select value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {(allowNone || value === -1) && <option value={-1}>— none —</option>}
         {options.map((o) => (
           <option key={o.i} value={o.i}>
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
