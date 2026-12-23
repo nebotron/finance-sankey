@@ -150,7 +150,6 @@ function layoutFlows(
   height: number,
   sp: Spacing,
   colWidth: Map<number, number>,
-  minGap: number,
 ) {
   const inflow = new Map<string, number>();
   const outflow = new Map<string, number>();
@@ -183,17 +182,22 @@ function layoutFlows(
   // equal gaps for the ribbons.
   const wOf = (col: number) => colWidth.get(col) ?? NODE_WIDTH;
   const used = colKeys.reduce((a, c) => a + wOf(c), 0);
-  const gap = colKeys.length > 1 ? Math.max(minGap, (width - used) / (colKeys.length - 1)) : 0;
+  const gap = colKeys.length > 1 ? Math.max(MIN_COLUMN_GAP, (width - used) / (colKeys.length - 1)) : 0;
   const xStart = new Map<number, number>();
   let xCursor = 0;
   for (const c of colKeys) {
     xStart.set(c, Math.floor(xCursor));
     xCursor += wOf(c) + gap;
   }
-  // Bars sit at the inner edge of their column: the right edge for the
-  // leftmost column (its labels go to the left), the left edge otherwise.
+  // The outermost columns put their labels outside the chart: the leftmost
+  // column's bar sits at its right edge, the rightmost's at its left edge.
+  // Inner columns hold their bar at the left and their label inside the
+  // column, and their ribbons leave from the column's right edge, so a
+  // ribbon's curve never runs under a label.
   const leftmost = colKeys[0];
-  const xOf = (col: number) => (xStart.get(col) ?? 0) + (col === leftmost ? wOf(col) - NODE_WIDTH : 0);
+  const rightmost = colKeys[colKeys.length - 1];
+  const inner = (col: number) => col !== leftmost && col !== rightmost;
+  const xOf = (col: number) => (xStart.get(col) ?? 0) + (col === leftmost && leftmost !== rightmost ? wOf(col) - NODE_WIDTH : 0);
 
   const placed = new Map<string, N>();
   // Columns nearest the hub first, so parents are placed before their children.
@@ -230,7 +234,8 @@ function layoutFlows(
     const tops = placeNear(desired, slots.map((s) => s.slot), sp.gap, TOP, TOP + innerH);
     slots.forEach((s, i) => {
       const y0 = tops[i] + (s.slot - s.h) / 2;
-      placed.set(s.n.id, { ...s.n, value: valueOf(s.n.id), x0, x1: x0 + NODE_WIDTH, y0, y1: y0 + s.h } as N);
+      const x1 = inner(col) ? x0 + wOf(col) : x0 + NODE_WIDTH;
+      placed.set(s.n.id, { ...s.n, value: valueOf(s.n.id), x0, x1, y0, y1: y0 + s.h } as N);
     });
   }
 
@@ -255,7 +260,7 @@ function layoutFlows(
     links: laid,
     width: xCursor - gap <= width + 1 ? width : Math.ceil(xCursor - gap),
     leftmost,
-    rightmost: colKeys[colKeys.length - 1],
+    rightmost,
   };
 }
 
@@ -312,13 +317,12 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   const height = Math.round(Math.max(MIN_HEIGHT, Math.min(avail, width * 0.6)));
   const spacing = useMemo(() => chooseSpacing(height - TOP - BOTTOM, busiest), [height, busiest]);
 
-  // Only the outermost columns reserve room for labels (outside the chart, as
-  // in a classic Sankey): their width is the widest label plus the bar and
-  // padding. Inner columns are just a bar, and their labels sit over the
-  // ribbons, limited to the gap before the next column. When labels won't fit
-  // the screen, the widest are shortened first (names with an ellipsis, then
-  // the percentage and finally the amount dropped).
-  const { colWidth, labels, minGap } = useMemo(() => {
+  // Width of each column: its widest label, plus the bar and padding (the
+  // outermost columns' labels sit outside the chart, inner columns' inside
+  // their column). When that won't fit the screen, the widest columns are
+  // narrowed first and their labels shortened to fit (names with an
+  // ellipsis, then the percentage and finally the amount dropped).
+  const { colWidth, labels } = useMemo(() => {
     const inflow = new Map<string, number>();
     const outflow = new Map<string, number>();
     for (const l of links) {
@@ -344,15 +348,10 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
     const natural = new Map<number, number>();
     for (const n of nodes) natural.set(n.column, Math.max(natural.get(n.column) ?? 0, widthOf(n, full(n))));
     const cols = [...natural.keys()].sort((x, y) => x - y);
-    const outer = new Set([cols[0], cols[cols.length - 1]]);
-    const innerCount = cols.length - outer.size;
     const chrome = NODE_WIDTH + LABEL_PAD * 2;
-    // Inner labels need at least a shortened label's room before the next
-    // column; below that the chart scrolls rather than cutting them off.
-    const minGap = innerCount > 0 ? Math.max(MIN_COLUMN_GAP, MIN_LABEL + LABEL_PAD * 2) : MIN_COLUMN_GAP;
-    const room = width - (cols.length - 1) * minGap - outer.size * chrome - innerCount * NODE_WIDTH;
+    const room = width - (cols.length - 1) * MIN_COLUMN_GAP - cols.length * chrome;
     let cap = Infinity;
-    const sorted = [...outer].map((c) => natural.get(c) ?? 0).sort((x, y) => x - y);
+    const sorted = [...natural.values()].sort((x, y) => x - y);
     if (sorted.reduce((x, y) => x + y, 0) > room) {
       let left = Math.max(0, room);
       for (let i = 0; i < sorted.length; i++) {
@@ -377,13 +376,10 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
       return lo > 0 ? text.slice(0, lo).trimEnd() + '…' : '';
     };
     const colWidth = new Map<number, number>();
-    for (const c of cols) colWidth.set(c, outer.has(c) ? Math.floor(chrome + Math.min(natural.get(c) ?? 0, cap)) : NODE_WIDTH);
-    const used = cols.reduce((a, c) => a + (colWidth.get(c) ?? 0), 0);
-    const gap = cols.length > 1 ? Math.max(minGap, (width - used) / (cols.length - 1)) : 0;
-    const innerMax = gap - LABEL_PAD * 2;
+    for (const c of cols) colWidth.set(c, Math.floor(chrome + Math.min(natural.get(c) ?? 0, cap)));
     const labels = new Map<string, { name: string; value: string; truncated: boolean }>();
     for (const n of nodes) {
-      const max = Math.min(natural.get(n.column) ?? 0, outer.has(n.column) ? cap : innerMax);
+      const max = Math.min(natural.get(n.column) ?? 0, cap);
       let l = full(n);
       if (widthOf(n, l) > max && !inline(n) && n.id !== HUB_ID) l = { ...l, value: fmtMoney(valueOf(n)) };
       if (inline(n)) {
@@ -399,12 +395,12 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
       }
       labels.set(n.id, { ...l, truncated: l.name !== n.name || l.value !== full(n).value });
     }
-    return { colWidth, labels, minGap };
+    return { colWidth, labels };
   }, [nodes, links, income, spacing.mode, width]);
 
   const layout = useMemo(
-    () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, colWidth, minGap) : null),
-    [nodes, links, width, height, spacing, colWidth, minGap],
+    () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, colWidth) : null),
+    [nodes, links, width, height, spacing, colWidth],
   );
 
   if (!layout) return null;
@@ -444,11 +440,25 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             const select = () => onSelect?.({ key: n.id, nodeId: n.id, title: isHub ? 'Total inflow' : n.name, group: n.group });
             const cy = (y0 + y1) / 2;
             // Labels sit beside the bar: outside the chart for the outermost
-            // columns, over the ribbons (with a halo) for the inner ones.
+            // columns, inside their own column for the inner ones.
             const onLeft = n.column === layout.leftmost && layout.leftmost !== layout.rightmost;
-            const labelX = onLeft ? x0 - LABEL_PAD : x1 + LABEL_PAD;
+            const labelX = onLeft ? x0 - LABEL_PAD : x0 + NODE_WIDTH + LABEL_PAD;
             const anchor = onLeft ? 'end' : 'start';
             const label = labels.get(n.id) ?? { name: n.name, value: '', truncated: false };
+            // An inner node spans its column as a tinted block, so its ribbons
+            // run straight through the label before they curve. A node too thin
+            // to hold its label gets no block behind the text (it would read as
+            // a line through it); if ribbons leave it, the block starts after
+            // the label to meet them.
+            const labelH = spacing.mode === 'two-line' || isHub ? 34 : 18;
+            const leaves = layout.links.some((l) => l.source === n);
+            const labelEnd =
+              labelX +
+              (spacing.mode === 'one-line' && !isHub
+                ? textWidth(label.name, 12, 600) + (label.value ? 6 + textWidth(label.value, 11, 400) : 0)
+                : Math.max(textWidth(label.name, 13, 600), textWidth(label.value, 12, 400))) +
+              6;
+            const blockStart = x1 - x0 <= NODE_WIDTH ? x1 : y1 - y0 >= labelH ? x0 : leaves ? Math.min(x1, labelEnd) : x1;
             return (
               <g
                 key={n.id}
@@ -467,6 +477,9 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
                 {label.truncated && <title>{`${n.name}: ${fmtMoney(n.value ?? 0)} · ${pctOfIncome(n.value ?? 0)}`}</title>}
                 {/* Generous invisible hit target around the node bar */}
                 <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
+                {blockStart < x1 && (
+                  <rect className="block" x={blockStart} y={y0} width={x1 - blockStart} height={Math.max(2, y1 - y0)} rx={2} />
+                )}
                 <rect className="bar" x={x0} y={y0} width={NODE_WIDTH} height={Math.max(2, y1 - y0)} rx={2} />
                 {isHub ? (
                   <text x={labelX} y={cy} textAnchor={anchor} className="label">
