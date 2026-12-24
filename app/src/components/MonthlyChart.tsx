@@ -59,7 +59,7 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(280, Math.floor(entry.contentRect.width))));
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(240, Math.floor(entry.contentRect.width))));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -142,7 +142,11 @@ export function MonthlyChart({ title, subtitle, group, points, onViewTransaction
         </div>
       </div>
 
-      <div className="monthly-wrap" ref={wrapRef} onPointerLeave={() => setActive(null)}>
+      <div className="monthly-wrap" ref={wrapRef} 
+        // Lifting a finger also counts as leaving; keep the tapped bar's value up until something else is tapped.
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(null)}
+        onPointerCancel={() => setActive(null)}
+      >
         {n === 0 ? (
           <p className="muted">No data in this range.</p>
         ) : (

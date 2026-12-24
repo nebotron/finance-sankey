@@ -19,13 +19,14 @@ import { RetirementView } from './components/RetirementView';
 export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'retirement' | 'settings';
 export type Updater = (fn: (s: AppState) => AppState) => void;
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'dashboard', label: 'Overview' },
-  { id: 'transactions', label: 'Transactions' },
-  { id: 'rules', label: 'Rules' },
-  { id: 'import', label: 'Import' },
-  { id: 'retirement', label: 'Retirement' },
-  { id: 'settings', label: 'Categories & data' },
+/** `short` and `icon` are used by the bottom tab bar on phones. Icons are 24×24 stroke paths. */
+const TABS: { id: Tab; label: string; short?: string; icon: string }[] = [
+  { id: 'dashboard', label: 'Overview', icon: 'M4 5v14M20 4v7M20 15v5M4 7c8 0 8 0 16 0M4 16c8 0 8 1.5 16 1.5' },
+  { id: 'transactions', label: 'Transactions', icon: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01' },
+  { id: 'rules', label: 'Rules', icon: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01' },
+  { id: 'import', label: 'Import', icon: 'M12 4v11M7 10l5 5 5-5M4 20h16' },
+  { id: 'retirement', label: 'Retirement', icon: 'M4 4v16h16M7 15l4-5 3 3 5-7' },
+  { id: 'settings', label: 'Categories & data', short: 'Data', icon: 'M4 6c0-3 16-3 16 0s-16 3-16 0v12c0 3 16 3 16 0V6M4 12c0 3 16 3 16 0' },
 ];
 
 const EMPTY_FILTER: TxFilter = { search: '', categoryId: '', accountId: '' };
@@ -302,7 +303,11 @@ export default function App() {
               aria-current={t.id === tab ? 'page' : undefined}
               onClick={() => setTab(t.id)}
             >
-              {t.label}
+              <svg className="tab-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path d={t.icon} />
+              </svg>
+              <span className={t.short ? 'tab-long' : undefined}>{t.label}</span>
+              {t.short && <span className="tab-short">{t.short}</span>}
             </button>
           ))}
         </nav>

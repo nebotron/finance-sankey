@@ -190,7 +190,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
 
   return (
     <div className="transactions">
-      <div className="filters">
+      <div className="filters tx-filters">
         <label className="field grow">
           <span>Search</span>
           <Input
@@ -201,7 +201,8 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
               setFilter({ ...filter, search: e.target.value });
               setLimit(PAGE);
             }}
-            autoFocus
+            // On touch screens this would pop up the keyboard over the list.
+            autoFocus={!window.matchMedia('(pointer: coarse)').matches}
           />
         </label>
         <label className="field">
@@ -312,7 +313,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
               const rule = c?.ruleId ? rules.get(c.ruleId) : undefined;
               return (
                 <tr key={t.id}>
-                  <td className="nowrap">{t.date}</td>
+                  <td className="nowrap tx-date">{t.date}</td>
                   <td className="desc">
                     {t.description}
                     <a
@@ -335,9 +336,9 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
                     )}
                     <NoteEditor note={t.note} onSave={(n) => setNote(t, n)} label={t.description} />
                   </td>
-                  <td className="nowrap muted">{accounts.get(t.accountId)?.name ?? '—'}</td>
-                  <td className={`num nowrap ${t.amount >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(t.amount)}</td>
-                  <td>
+                  <td className="nowrap muted tx-account">{accounts.get(t.accountId)?.name ?? '—'}</td>
+                  <td className={`num nowrap tx-amount ${t.amount >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(t.amount)}</td>
+                  <td className="tx-category">
                     <div className="cat-cell">
                       <CategorySelect
                         categories={state.categories}
