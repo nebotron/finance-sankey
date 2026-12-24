@@ -1,6 +1,8 @@
 import { Input } from './Findable';
 import { useRef, useState } from 'react';
 import type { AppState } from '../types';
+import { adoptUntracked } from '../lib/accounts';
+import { pruneAccounts } from '../lib/imports';
 import {
   backupFileName,
   createBackup,
@@ -57,7 +59,7 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
       if (!confirm(`Replace ${what} with the contents of ${pending.fileName}? This cannot be undone.`)) return;
     }
     const { state: next, added } = restoreBackup(state, backup, mode);
-    replaceState(next);
+    replaceState(pruneAccounts(adoptUntracked(next)));
     setPending(null);
     if (mode === 'replace') {
       onMessage(
@@ -134,7 +136,7 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
               <span>
                 <strong>Replace</strong> —{' '}
                 {b.contents === 'rules'
-                  ? 'swap your current rules and categories for these. Accounts and transactions are kept.'
+                  ? 'swap your current rules and categories for these. Your imported transactions are kept.'
                   : 'delete all current data and use this backup instead.'}
               </span>
             </label>

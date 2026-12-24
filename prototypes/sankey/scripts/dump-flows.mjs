@@ -10,11 +10,11 @@ const def = await server.ssrLoadModule('/src/lib/defaults.ts');
 const cat = await server.ssrLoadModule('/src/lib/categorize.ts');
 const flows = await server.ssrLoadModule('/src/lib/flows.ts');
 let s = def.emptyState();
-for (const [file, name, type] of [['credit-card.csv','Sample credit card','credit'],['checking.csv','Sample checking','bank'],['brokerage.csv','Sample brokerage','investment']]) {
+for (const [file, name] of [['credit-card.csv','Sample credit card'],['checking.csv','Sample checking'],['brokerage.csv','Sample brokerage']]) {
   const rows = csv.parseCsvText(fs.readFileSync('samples/' + file, 'utf8'));
-  const acct = { id: def.uid('acct'), name, type };
+  const acct = { id: def.uid('acct'), name };
   s = { ...s, accounts: [...s.accounts, acct] };
-  const { rows: r, skipped } = csv.applyMapping(rows, csv.guessMapping(rows, type));
+  const { rows: r, skipped } = csv.applyMapping(rows, csv.guessMapping(rows, { fileName: file }));
   s = imp.applyImport(s, { fileName: file, source: 'sample', accountId: acct.id, rows: r, skipped }).state;
 }
 const c = cat.categorizeAll(s.transactions, s.rules, s.accounts);

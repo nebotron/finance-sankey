@@ -1,6 +1,6 @@
 import { Select, Input } from './Findable';
 import { useMemo, useState } from 'react';
-import type { Account, AccountType, AppState } from '../types';
+import type { AppState } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, SAVINGS_ID, emptyState, uid } from '../lib/defaults';
@@ -8,56 +8,7 @@ import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
 import { mergeCategories, mergeError } from '../lib/merge';
 import { BackupPanel } from './BackupPanel';
 import { CategoryOptions } from './CategorySelect';
-
-import { accountNameError, renameAccount } from '../lib/accounts';
-
-/** Edits a draft locally and saves the rename on Enter or when focus leaves; Escape cancels. */
-function AccountNameInput({ account, state, update }: { account: Account; state: AppState; update: Updater }) {
-  const [draft, setDraft] = useState(account.name);
-  const [editing, setEditing] = useState(false);
-  const value = editing ? draft : account.name;
-  const error = editing ? accountNameError(state, draft, account.id) : null;
-  const errorId = `acct-name-err-${account.id}`;
-
-  const commit = () => {
-    setEditing(false);
-    if (!error && draft.trim() !== account.name) update((s) => renameAccount(s, account.id, draft));
-  };
-
-  return (
-    <div className="name-edit">
-      <Input
-        value={value}
-        aria-label={`Rename account ${account.name}`}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        title="Click to rename"
-        onFocus={() => {
-          setDraft(account.name);
-          setEditing(true);
-        }}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setEditing(true);
-        }}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !error) e.currentTarget.blur();
-          if (e.key === 'Escape') {
-            setDraft(account.name);
-            setEditing(false);
-            e.currentTarget.blur();
-          }
-        }}
-      />
-      {error && (
-        <div id={errorId} className="small danger" role="alert">
-          {error} Leaving the field keeps the old name.
-        </div>
-      )}
-    </div>
-  );
-}
+import { clearImports } from '../lib/imports';
 
 interface Props {
   state: AppState;
@@ -76,11 +27,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
   const [mergeTo, setMergeTo] = useState('');
   const [mergeMsg, setMergeMsg] = useState<string | null>(null);
 
-  const txCount = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const t of state.transactions) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
-    return m;
-  }, [state.transactions]);
   const catCount = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of categorized.values()) m.set(c.categoryId, (m.get(c.categoryId) ?? 0) + 1);
@@ -132,56 +78,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
 
   return (
     <div className="settings">
-      <section className="card">
-        <h2>Accounts</h2>
-        {state.accounts.length === 0 ? (
-          <p className="muted">No accounts yet. They're created when you import a CSV.</p>
-        ) : (
-          <p className="muted">Click a name to rename the account. Its transactions, rules and import history stay linked to it.</p>
-        )}
-        <table className="table">
-          <tbody>
-            {state.accounts.map((a) => (
-              <tr key={a.id}>
-                <td>
-                  <AccountNameInput account={a} state={state} update={update} />
-                </td>
-                <td>
-                  <Select
-                    value={a.type}
-                    aria-label="Account type"
-                    onChange={(e) =>
-                      update((s) => ({ ...s, accounts: s.accounts.map((x) => (x.id === a.id ? { ...x, type: e.target.value as AccountType } : x)) }))
-                    }
-                  >
-                    <option value="credit">Credit card</option>
-                    <option value="bank">Checking / savings</option>
-                    <option value="investment">Investment / brokerage</option>
-                  </Select>
-                </td>
-                <td className="num muted">{txCount.get(a.id) ?? 0} transactions</td>
-                <td className="num">
-                  <button
-                    className="secondary danger"
-                    onClick={() => {
-                      if (confirm(`Delete "${a.name}" and its ${txCount.get(a.id) ?? 0} transactions?`)) {
-                        update((s) => ({
-                          ...s,
-                          accounts: s.accounts.filter((x) => x.id !== a.id),
-                          transactions: s.transactions.filter((t) => t.accountId !== a.id),
-                        }));
-                      }
-                    }}
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
       <section className="card">
         <h2>Categories</h2>
         <p className="muted">
@@ -330,11 +226,11 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
               const n = state.transactions.length;
               if (
                 confirm(
-                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories, accounts and remembered CSV column mappings are kept. This cannot be undone.`,
+                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories and remembered CSV column mappings are kept. This cannot be undone.`,
                 )
               ) {
-                update((s) => ({ ...s, transactions: [], imports: [] }));
-                setMsg('Imported data deleted. Rules, categories and accounts were kept.');
+                update(clearImports);
+                setMsg('Imported data deleted. Rules and categories were kept.');
               }
             }}
           >
@@ -343,7 +239,7 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
           <button
             className="secondary danger"
             onClick={() => {
-              if (confirm('Delete ALL accounts, transactions, rules and categories from this browser? This cannot be undone.')) {
+              if (confirm('Delete ALL transactions, rules and categories from this browser? This cannot be undone.')) {
                 replaceState(emptyState());
                 setMsg('All data deleted.');
               }

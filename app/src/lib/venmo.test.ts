@@ -37,7 +37,7 @@ const expected = [
 
 function importText(text: string) {
   const rows = parseCsvText(text);
-  return applyMapping(rows, guessMapping(rows, 'bank')).rows;
+  return applyMapping(rows, guessMapping(rows, { fileName: 'venmo.csv' })).rows;
 }
 
 describe('Venmo statements', () => {

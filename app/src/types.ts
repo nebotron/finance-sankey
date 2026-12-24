@@ -1,9 +1,7 @@
-export type AccountType = 'credit' | 'bank' | 'investment';
-
+/** A name that imports are filed under. */
 export interface Account {
   id: string;
   name: string;
-  type: AccountType;
 }
 
 /** Amount convention: positive = money in, negative = money out. */
@@ -24,7 +22,7 @@ export interface Transaction {
 
 export interface ImportRecord {
   id: string;
-  /** ISO timestamp of when the import happened. */
+  /** ISO timestamp of when the import happened; empty for transactions that predate import history. */
   at: string;
   fileName: string;
   source: 'file' | 'sample';
