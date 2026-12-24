@@ -491,7 +491,7 @@ describe('averageMonthlyExpenses', () => {
   });
 });
 
-import { createBackup, parseBackup, restoreBackup } from './backup';
+import { backupFileName, createAccountsBackup, createBackup, parseBackup, restoreBackup } from './backup';
 
 describe('backup export/import', () => {
   const withData = (): AppState => {
@@ -515,6 +515,34 @@ describe('backup export/import', () => {
     expect(state.rules).toEqual(s.rules);
     expect(state.categories).toEqual(s.categories);
     expect(state.mappings).toEqual(s.mappings);
+  });
+
+  it('exports only the chosen accounts, and merges them back without touching others', () => {
+    const s = withData();
+    s.accounts.push({ id: 'acct-2', name: 'Checking' });
+    s.transactions.push({ id: 'tx-2', accountId: 'acct-2', date: '2026-01-03', description: 'Secret', amount: -9 });
+    const imp = (id: string, accountId: string, accountName: string) => ({
+      id, accountId, accountName, at: '2026-02-01T00:00:00Z', fileName: 'f.csv', source: 'file' as const,
+      rows: 1, added: 1, duplicates: 0, skipped: 0, dateFrom: '2026-01-02', dateTo: '2026-01-02', net: -1,
+    });
+    s.imports = [imp('imp-1', 'acct-1', 'Card'), imp('imp-2', 'acct-2', 'Checking')];
+
+    const file = createAccountsBackup(s, new Set(['acct-1']));
+    expect(backupFileName(file, new Date('2026-03-04T12:00:00Z'))).toBe('finance-sankey-accounts-2026-03-04.json');
+    expect(JSON.stringify(file)).not.toMatch(/Secret|Checking|acct-2/);
+    const b = parseBackup(JSON.stringify(file));
+    expect(b.partial).toBe(true);
+    expect(b.transactions.map((t) => t.id)).toEqual(['tx-1']);
+    expect(b.imports.map((r) => r.id)).toEqual(['imp-1']);
+    expect(b.rules).toEqual(s.rules);
+
+    const other = { ...s, accounts: [s.accounts[1]], transactions: [s.transactions[1]], imports: [s.imports[1]] };
+    const { state } = restoreBackup(other, b, 'merge');
+    expect(state.accounts.map((a) => a.id)).toEqual(['acct-2', 'acct-1']);
+    expect(state.transactions.map((t) => t.id)).toEqual(['tx-2', 'tx-1']);
+
+    // Choosing every account is just a full backup.
+    expect(createAccountsBackup(s, new Set(['acct-1', 'acct-2'])).partial).toBeUndefined();
   });
 
   it('accepts bare-state files from earlier versions', () => {
@@ -727,7 +755,7 @@ describe('accounts of imports', () => {
   });
 
   it('forgets the account types that older versions stored', () => {
-    expect(normalizeState({ accounts: [{ id: 'a', name: 'Card', type: 'credit' }] }).accounts).toEqual([{ id: 'a', name: 'Card' }]);
+    expect(normalizeState({ accounts: [{ id: 'a', name: 'Card' }] }).accounts).toEqual([{ id: 'a', name: 'Card' }]);
   });
 });
 

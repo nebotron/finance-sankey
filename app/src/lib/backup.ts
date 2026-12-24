@@ -5,10 +5,11 @@ import { normalizeRule } from './categorize';
 /**
  * Backup files are JSON with a small envelope around the app state:
  *
- *   { app: 'finance-sankey', format: 1, exportedAt, contents: 'all' | 'rules', data: { …AppState fields } }
+ *   { app: 'finance-sankey', format: 1, exportedAt, contents: 'all' | 'rules', partial?, data: { …AppState fields } }
  *
  * `contents: 'rules'` files carry only categories and rules (for sharing a rule setup
- * or copying it to another browser without moving transactions). Files saved by
+ * or copying it to another browser without moving transactions). `partial: true` marks
+ * an 'all' file that holds only some of the accounts. Files saved by
  * earlier versions, which were the bare AppState, are still accepted.
  */
 export const BACKUP_APP = 'finance-sankey';
@@ -21,11 +22,15 @@ export interface BackupFile {
   format: typeof BACKUP_FORMAT;
   exportedAt: string;
   contents: BackupContents;
+  /** Set when only some of the accounts were exported. */
+  partial?: true;
   data: Partial<AppState>;
 }
 
 export interface ParsedBackup {
   contents: BackupContents;
+  /** True when the file holds only the accounts picked at export time. */
+  partial: boolean;
   /** ISO timestamp from the file, or null for files from earlier versions. */
   exportedAt: string | null;
   /** AppState version the data was saved with (1 = before nested categories, 2 = before kinds were dropped). */
@@ -58,9 +63,26 @@ export function createBackup(state: AppState, contents: BackupContents = 'all', 
   return { app: BACKUP_APP, format: BACKUP_FORMAT, exportedAt: now.toISOString(), contents, data };
 }
 
-export function backupFileName(contents: BackupContents, now = new Date()): string {
+/**
+ * Backs up only the given accounts, with their transactions and import history.
+ * Categories, rules and column layouts aren't tied to an account, so they're all
+ * included; without them the transactions would lose their categories.
+ */
+export function createAccountsBackup(state: AppState, accountIds: ReadonlySet<string>, now = new Date()): BackupFile {
+  const subset: AppState = {
+    ...state,
+    accounts: state.accounts.filter((a) => accountIds.has(a.id)),
+    transactions: state.transactions.filter((t) => accountIds.has(t.accountId)),
+    imports: state.imports.filter((r) => accountIds.has(r.accountId)),
+  };
+  const file = createBackup(subset, 'all', now);
+  return subset.accounts.length < state.accounts.length ? { ...file, partial: true } : file;
+}
+
+export function backupFileName({ contents, partial }: Pick<BackupFile, 'contents' | 'partial'>, now = new Date()): string {
   const day = now.toISOString().slice(0, 10);
-  return contents === 'all' ? `finance-sankey-backup-${day}.json` : `finance-sankey-rules-${day}.json`;
+  const kind = contents === 'rules' ? 'rules' : partial ? 'accounts' : 'backup';
+  return `finance-sankey-${kind}-${day}.json`;
 }
 
 // ---------- validation ----------
@@ -153,6 +175,7 @@ export function parseBackup(text: string): ParsedBackup {
 
   let data: Record<string, unknown>;
   let contents: BackupContents = 'all';
+  let partial = false;
   let exportedAt: string | null = null;
   if (json.app === BACKUP_APP) {
     if (!isNum(json.format) || json.format > BACKUP_FORMAT) {
@@ -161,6 +184,7 @@ export function parseBackup(text: string): ParsedBackup {
     if (!isObj(json.data)) throw new Error('The backup file has no data.');
     data = json.data;
     contents = json.contents === 'rules' ? 'rules' : 'all';
+    partial = contents === 'all' && json.partial === true;
     exportedAt = isStr(json.exportedAt) ? json.exportedAt : null;
   } else if (Array.isArray(json.transactions)) {
     // Bare AppState saved by earlier versions.
@@ -177,7 +201,7 @@ export function parseBackup(text: string): ParsedBackup {
   const rules = pick(data.rules, isRule, invalid, 'rules').map(normalizeRule);
   if (contents === 'rules') {
     if (!categories.length && !rules.length) throw new Error('The backup file contains no rules or categories.');
-    return { contents, exportedAt, dataVersion, accounts: [], transactions: [], imports: [], categories, rules, mappings: {}, invalid };
+    return { contents, partial, exportedAt, dataVersion, accounts: [], transactions: [], imports: [], categories, rules, mappings: {}, invalid };
   }
 
   const accounts = pick(data.accounts, isAccount, invalid, 'accounts').map(({ id, name }) => ({ id, name }));
@@ -192,7 +216,7 @@ export function parseBackup(text: string): ParsedBackup {
     }
     if (bad) invalid.mappings = bad;
   }
-  return { contents, exportedAt, dataVersion, accounts, transactions, imports, categories, rules, mappings, invalid };
+  return { contents, partial, exportedAt, dataVersion, accounts, transactions, imports, categories, rules, mappings, invalid };
 }
 
 // ---------- restoring ----------
