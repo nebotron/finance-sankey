@@ -11,6 +11,9 @@ import { TransactionsView, UNCAT_FILTER, type TxFilter } from './components/Tran
 import { usePersistentState } from './lib/persist';
 import { RulesView } from './components/RulesView';
 import { SettingsView } from './components/SettingsView';
+import { RestorePreview } from './components/BackupPanel';
+import { dataFromHash, openDataLink } from './lib/openable';
+import type { ParsedBackup } from './lib/backup';
 import { RetirementView } from './components/RetirementView';
 
 export type Tab = 'dashboard' | 'transactions' | 'rules' | 'import' | 'retirement' | 'settings';
@@ -68,6 +71,16 @@ function initialTab(): Tab {
   return readEntry()?.tab ?? tabFromHash();
 }
 
+/** Takes the data out of an opened data link, and out of the address bar so it isn't bookmarked or shared by accident. */
+function takeLinkData(): string | null {
+  const data = dataFromHash(window.location.hash);
+  if (data !== null) history.replaceState(null, '', '#dashboard');
+  return data;
+}
+
+// Read once, before the app rewrites the URL for the current tab.
+const initialLinkData = takeLinkData();
+
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [tab, setTabState] = useState<Tab>(initialTab);
@@ -76,6 +89,12 @@ export default function App() {
   tabRef.current = tab;
   const txFilterRef = useRef(txFilter);
   txFilterRef.current = txFilter;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  /** Packed data from an opened link, waiting for saved data to load. */
+  const [linkData, setLinkData] = useState(initialLinkData);
+  const [linkBackup, setLinkBackup] = useState<{ id: number; backup: ParsedBackup } | null>(null);
+  const [linkMsg, setLinkMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The state as last loaded or saved; used to skip redundant writes. */
@@ -101,6 +120,33 @@ export default function App() {
       });
     requestPersistence();
   }, []);
+
+  const showOverview = () => {
+    setTabState('dashboard');
+    tabRef.current = 'dashboard';
+    writeEntry({ tab: 'dashboard', txFilter: txFilterRef.current }, 'replace');
+  };
+
+  // An opened data link loads by itself into an unused browser; if there is other data here, ask first.
+  useEffect(() => {
+    if (!state || linkData === null) return;
+    setLinkData(null);
+    setLinkBackup(null);
+    setLinkMsg(null);
+    openDataLink(linkData, () => stateRef.current!)
+      .then((opened) => {
+        if (opened.kind === 'ask') {
+          setLinkBackup({ id: Date.now(), backup: opened.backup });
+          return;
+        }
+        if (opened.kind === 'load') {
+          setState(opened.state);
+          setLinkMsg({ text: `Loaded ${opened.transactions.toLocaleString()} transactions from your export. They're now saved in this browser.` });
+        }
+        if (stateRef.current!.transactions.length || opened.kind === 'load') showOverview();
+      })
+      .catch((e) => setLinkMsg({ text: `Couldn't load the data from this link: ${(e as Error).message}`, error: true }));
+  }, [state, linkData]);
 
   // Persist every change right away (not debounced), so closing the tab just after
   // an import or a rule change doesn't lose it. Writes are serialized; if changes
@@ -156,6 +202,9 @@ export default function App() {
   // Back/Forward (and hand-edited #hashes) restore the tab and transaction filter.
   useEffect(() => {
     const onPop = () => {
+      // A data link opened in a tab already on this site only changes the hash, without a reload.
+      const data = takeLinkData();
+      if (data !== null) setLinkData(data);
       const entry = readEntry();
       if (entry) {
         setTabState(entry.tab);
@@ -263,6 +312,32 @@ export default function App() {
       </header>
       {saveError && <div className="banner error">Couldn't save to browser storage: {saveError}</div>}
       <main className="content">
+        {linkMsg && (
+          <div className={linkMsg.error ? 'banner error' : 'banner success'} role="status">
+            {linkMsg.text}{' '}
+            <button className="link-btn" onClick={() => setLinkMsg(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {linkBackup && (
+          <section className="card">
+            <p>This browser already has Finance Sankey data. Choose what to do with the data you just opened.</p>
+            <RestorePreview
+              key={linkBackup.id}
+              state={state}
+              backup={linkBackup.backup}
+              fileName="opened data"
+              onApply={(next, text) => {
+                setState(next);
+                setLinkBackup(null);
+                setLinkMsg({ text });
+                showOverview();
+              }}
+              onCancel={() => setLinkBackup(null)}
+            />
+          </section>
+        )}
         {tab === 'dashboard' && (
           <Dashboard state={state} categorized={categorized} matchedTransfers={matchedTransfers} onShowTransactions={showTransactions} onGoImport={() => setTab('import')} />
         )}

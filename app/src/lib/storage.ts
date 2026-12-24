@@ -1,7 +1,6 @@
 import { get, set, del } from 'idb-keyval';
 import type { AppState, Category, ImportRecord } from '../types';
-import { adoptUntracked } from './accounts';
-import { pruneAccounts } from './imports';
+import { tidyAccounts } from './accounts';
 import { normalizeRule } from './categorize';
 import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXCLUDED_ID, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
 
@@ -101,7 +100,7 @@ function dropKinds(categories: LegacyCategory[]): Category[] {
 
 /** Throws if storage can't be read, so callers never mistake a failure for "no data". */
 export async function loadState(): Promise<AppState> {
-  return pruneAccounts(adoptUntracked(normalizeState(await get(KEY))));
+  return tidyAccounts(normalizeState(await get(KEY)));
 }
 
 export async function saveState(state: AppState): Promise<void> {

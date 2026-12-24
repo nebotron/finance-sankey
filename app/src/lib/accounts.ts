@@ -82,6 +82,11 @@ export function suggestAccountName(state: AppState, fileName: string): string {
   return account ? account.name : fileName.replace(/\.[^.]+$/, '').trim() || fileName;
 }
 
+/** Makes loaded or restored data fit the import history: every transaction belongs to an import, and no account is empty. */
+export function tidyAccounts(state: AppState): AppState {
+  return pruneAccounts(adoptUntracked(state));
+}
+
 const EARLIER_PREFIX = 'imp-earlier-';
 
 /**
