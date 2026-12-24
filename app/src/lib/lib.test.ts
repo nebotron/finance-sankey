@@ -131,24 +131,6 @@ describe('buildFlows', () => {
   });
 });
 
-import { suggestPattern } from './suggest';
-
-describe('suggestPattern', () => {
-  it.each([
-    ['TRADER JOE S #552', 'trader joe s'],
-    ['ACME CORP 12345 PAYROLL', 'acme corp'],
-    ['AMAZON MKTPL*2K4', 'amazon'],
-    ['SQ *BLUE BOTTLE COFFEE', 'sq *blue bottle'],
-    ['YOU BOUGHT · VTI · VANGUARD TOTAL STOCK MKT ETF', 'you bought'],
-    ['VENMO PAYMENT 1029384 DINNER', 'venmo payment'],
-    ['12/03 CHECK 1043', 'check'],
-  ])('%s → %s', (desc, expected) => {
-    const p = suggestPattern(desc);
-    expect(p).toBe(expected);
-    expect(desc.toLowerCase()).toContain(p);
-  });
-});
-
 import { applyImport, describeRange, moveImport, removeImport } from './imports';
 import { emptyState } from './defaults';
 

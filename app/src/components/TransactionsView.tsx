@@ -7,7 +7,6 @@ import { normalizePattern } from '../lib/categorize';
 import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect, categoryCreator } from './CategorySelect';
-import { suggestPattern } from '../lib/suggest';
 import { descendantIds } from '../lib/hierarchy';
 import { usePersistentState } from '../lib/persist';
 import { matchesSearch } from '../lib/search';
@@ -55,9 +54,9 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
   const [sort, setSort] = usePersistentState<{ key: SortKey; dir: SortDir }>('tx-sort', { key: 'date', dir: 'desc' }, isSort);
   const retagRef = useRef<HTMLDivElement>(null);
 
-  /** "no rule" → prefill the search with a suggested pattern and jump to the tag-all panel. */
+  /** "no rule" → prefill the search with the whole description, lowercased, and jump to the tag-all panel. */
   const startRuleFrom = (tx: Transaction) => {
-    setFilter({ ...filter, search: suggestPattern(tx.description) });
+    setFilter({ ...filter, search: normalizePattern(tx.description.trim()) });
     setLimit(PAGE);
     requestAnimationFrame(() => {
       retagRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
