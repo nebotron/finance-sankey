@@ -7,7 +7,7 @@
  * such as 2232.25, sections headed "Taxes" and "Deductions" with totals) and the older
  * one ("Period Beginning", "Statutory" section, amounts printed as "4 293 08").
  */
-import type { AppState, Category, Rule } from '../types';
+import type { AppState, Category, Rule, Transaction } from '../types';
 import type { ParsedRow } from './csv';
 import { applyImport } from './imports';
 import { DEFAULT_CATEGORIES, EXPENSES_GROUP_ID, uid } from './defaults';
@@ -358,8 +358,23 @@ export function uniqueStatements(list: PayStatement[]): PayStatement[] {
   return [...seen.values()].sort((a, b) => a.payDate.localeCompare(b.payDate));
 }
 
-/** The account that holds transactions generated from pay statements. Left out of transfer matching. */
+/**
+ * Whether a transaction was generated from a pay statement. These come in equal and
+ * opposite pairs by design, so they're left out of transfer matching.
+ */
+export function isPayStatementRow(t: Pick<Transaction, 'description'>): boolean {
+  return /^((pay|stock vest) withheld for (taxes|health premiums)|taxes withheld|health premiums) · /i.test(t.description);
+}
+
+/** Id of the account created for pay statements. */
 export const PAYROLL_ACCOUNT_ID = 'payroll';
+
+/** Where pay statements go: the account made for them or, once they've been moved out of it, wherever the last ones are. */
+function payStatementAccountId(state: AppState): string {
+  if (state.accounts.some((a) => a.id === PAYROLL_ACCOUNT_ID)) return PAYROLL_ACCOUNT_ID;
+  const last = state.transactions.filter(isPayStatementRow).at(-1);
+  return last && state.accounts.some((a) => a.id === last.accountId) ? last.accountId : PAYROLL_ACCOUNT_ID;
+}
 
 /**
  * Makes sure the payroll rules and their categories exist, so generated transactions
@@ -379,13 +394,14 @@ export function ensurePayrollSetup(state: AppState): AppState {
   const have = new Set(state.rules.map((r) => r.pattern));
   const newRules: Rule[] = PAYROLL_RULES.filter(([, p]) => !have.has(p)).map(([categoryId, pattern]) => ({ id: uid('rule'), pattern, categoryId }));
   let accounts = state.accounts;
-  if (!accounts.some((a) => a.id === PAYROLL_ACCOUNT_ID)) accounts = [...accounts, { id: PAYROLL_ACCOUNT_ID, name: 'Payroll', type: 'bank' }];
+  if (!accounts.some((a) => a.id === payStatementAccountId(state))) accounts = [...accounts, { id: PAYROLL_ACCOUNT_ID, name: 'Payroll' }];
   if (!missingCats.length && !newRules.length && accounts === state.accounts) return state;
   return { ...state, categories, accounts, rules: [...newRules, ...state.rules] };
 }
 
-/** Imports pay statements into the Payroll account as one entry in the import history. */
+/** Imports pay statements into their account (Payroll unless renamed) as one entry in the import history. */
 export function applyPayStatements(state: AppState, statements: PayStatement[], fileName: string, now = new Date()) {
   const rows = uniqueStatements(statements).flatMap(payStatementRows);
-  return applyImport(ensurePayrollSetup(state), { fileName, source: 'file', accountId: PAYROLL_ACCOUNT_ID, rows, skipped: 0 }, now);
+  const ready = ensurePayrollSetup(state);
+  return applyImport(ready, { fileName, source: 'file', accountId: payStatementAccountId(ready), rows, skipped: 0 }, now);
 }

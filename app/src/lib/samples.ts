@@ -1,12 +1,12 @@
-import type { AccountType, AppState } from '../types';
+import type { AppState } from '../types';
 import { applyMapping, guessMapping, parseCsvText } from './csv';
 import { applyImport } from './imports';
-import { uid } from './defaults';
+import { ensureAccount } from './accounts';
 
-const SAMPLES: { file: string; name: string; type: AccountType }[] = [
-  { file: 'credit-card.csv', name: 'Sample credit card', type: 'credit' },
-  { file: 'checking.csv', name: 'Sample checking', type: 'bank' },
-  { file: 'brokerage.csv', name: 'Sample brokerage', type: 'investment' },
+const SAMPLES: { file: string; name: string }[] = [
+  { file: 'credit-card.csv', name: 'Sample credit card' },
+  { file: 'checking.csv', name: 'Sample checking' },
+  { file: 'brokerage.csv', name: 'Sample brokerage' },
 ];
 
 /** Fetches the bundled demo CSVs and returns a state updater that adds them. */
@@ -21,12 +21,9 @@ export async function loadSampleData(): Promise<(s: AppState) => AppState> {
   return (state) => {
     let next = state;
     for (const f of files) {
-      let acct = next.accounts.find((a) => a.name === f.name);
-      if (!acct) {
-        acct = { id: uid('acct'), name: f.name, type: f.type };
-        next = { ...next, accounts: [...next.accounts, acct] };
-      }
-      const { rows, skipped } = applyMapping(f.rows, guessMapping(f.rows, f.type));
+      const acct = ensureAccount(next, f.name);
+      next = acct.state;
+      const { rows, skipped } = applyMapping(f.rows, guessMapping(f.rows, { fileName: f.file }));
       next = applyImport(next, { fileName: f.file, source: 'sample', accountId: acct.id, rows, skipped }).state;
     }
     return next;

@@ -1,12 +1,12 @@
 import { Select, Input } from './Findable';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AccountType, AppState, ColumnMapping } from '../types';
+import { useMemo, useState } from 'react';
+import type { AppState, ColumnMapping } from '../types';
 import type { Updater } from '../App';
 import { applyMapping, guessMapping, headerSignature, parseCsvText, toTransactions } from '../lib/csv';
 import { applyImport } from '../lib/imports';
-import { uid } from '../lib/defaults';
 import { loadSampleData } from '../lib/samples';
-import { accountNameError } from '../lib/accounts';
+import { ensureAccount, findAccount, suggestAccountName } from '../lib/accounts';
+import { AccountPicker } from './AccountPicker';
 import { ImportHistory } from './ImportHistory';
 import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
@@ -26,7 +26,9 @@ interface PendingFile {
   name: string;
   rows: string[][];
   /** Account to suggest when the file's source is known (e.g. Venmo Credit Card PDFs). */
-  account?: { name: string; type: AccountType };
+  account?: string;
+  /** Amounts already have money in as positive, so there's no sign to guess. */
+  signed?: boolean;
   notes?: { kind: 'success' | 'error'; text: string }[];
 }
 
@@ -50,22 +52,10 @@ function statementsToPending(statements: CardStatement[], names: string[]): Pend
   return {
     name: names.length === 1 ? names[0] : `Venmo Credit Card statements (${names.length} PDFs)`,
     rows: cardStatementsToRows(unique),
-    account: { name: 'Venmo Credit Card', type: 'credit' },
+    account: 'Venmo Credit Card',
+    signed: true,
     notes,
   };
-}
-
-const TYPE_LABEL: Record<AccountType, string> = {
-  credit: 'Credit card',
-  bank: 'Checking / savings',
-  investment: 'Investment / brokerage',
-};
-
-function guessType(name: string): AccountType {
-  const n = name.toLowerCase();
-  if (/brokerage|invest|fidelity|schwab|vanguard|etrade|robinhood|401k|ira|stock/.test(n)) return 'investment';
-  if (/checking|savings|bank|debit/.test(n)) return 'bank';
-  return 'credit';
 }
 
 export function ImportView({ state, update, onDone, onShowTransactions }: Props) {
@@ -140,7 +130,7 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
     setLog((l) => [
       ...l,
       `${unique.length} pay statement${unique.length > 1 ? 's' : ''} (${range}): ${fmtMoneyExact(tax)} tax and ${fmtMoneyExact(health)} health premiums withheld. ` +
-        `${record.added} transactions added to Payroll${record.duplicates ? `, ${record.duplicates} already imported` : ''}.`,
+        `${record.added} transactions added to ${record.accountName}${record.duplicates ? `, ${record.duplicates} already imported` : ''}.`,
     ]);
   };
 
@@ -193,7 +183,7 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
               }}
             />
           </label>
-          . ADP pay statements are imported straight into a Payroll account: the taxes and health premiums withheld from each paycheck
+          . ADP pay statements are imported straight into a Payroll account (rename it below if you like): the taxes and health premiums withheld from each paycheck
           count as income and as Taxes and Health spending.
         </p>
         <p className="small muted">
@@ -211,7 +201,7 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
           >
             Load sample data
           </button>{' '}
-          (a fictional year of credit card, checking and brokerage activity; delete it any time under Data &amp; categories).
+          (a fictional year of credit card, checking and brokerage activity; delete it any time in the import history below).
         </p>
         {error && <div className="banner error">{error}</div>}
         {log.length > 0 && (
@@ -257,58 +247,33 @@ interface MapperProps {
 }
 
 function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
-  const baseName = file.name.replace(/\.[^.]+$/, '');
-  const [accountId, setAccountId] = useState<string>(() => {
-    if (file.account) {
-      const wanted = file.account.name.toLowerCase();
-      return state.accounts.find((a) => a.name.toLowerCase() === wanted)?.id ?? '__new';
-    }
-    return state.accounts.length ? state.accounts[0].id : '__new';
-  });
-  const [newName, setNewName] = useState(file.account?.name ?? baseName);
-  const [newType, setNewType] = useState<AccountType>(file.account?.type ?? guessType(baseName));
-  const accountType = accountId === '__new' ? newType : state.accounts.find((a) => a.id === accountId)?.type ?? 'credit';
+  const [accountName, setAccountName] = useState(() => file.account ?? suggestAccountName(state, file.name));
+  const existingAccount = findAccount(state.accounts, accountName);
 
   const [mapping, setMapping] = useState<ColumnMapping>(() => {
-    const guess = guessMapping(file.rows, accountType);
+    const guess = guessMapping(file.rows, { fileName: file.name, signed: file.signed });
     const remembered = state.mappings[headerSignature(file.rows[guess.headerRow] ?? [])];
     return remembered ?? guess;
   });
 
-  // Sign convention guess depends on account type (credit card exports often show purchases as positive).
-  const firstType = useRef(true);
-  useEffect(() => {
-    if (firstType.current) {
-      firstType.current = false;
-      return;
-    }
-    setMapping((m) => ({ ...m, invert: guessMapping(file.rows, accountType).invert }));
-  }, [accountType, file.rows]);
-
   const header = file.rows[mapping.headerRow] ?? [];
   const colOptions = header.map((h, i) => ({ i, label: h || `Column ${i + 1}` }));
   const parsed = useMemo(() => applyMapping(file.rows, mapping), [file.rows, mapping]);
-  const targetAccountId = accountId === '__new' ? '__new' : accountId;
+  const targetAccountId = existingAccount?.id ?? '__new';
   const txs = useMemo(() => toTransactions(parsed.rows, targetAccountId), [parsed.rows, targetAccountId]);
   const existing = useMemo(() => new Set(state.transactions.map((t) => t.id)), [state.transactions]);
-  const dupes = accountId === '__new' ? 0 : txs.filter((t) => existing.has(t.id)).length;
+  const dupes = !existingAccount ? 0 : txs.filter((t) => existing.has(t.id)).length;
   const inflow = parsed.rows.filter((r) => r.amount > 0).reduce((a, r) => a + r.amount, 0);
   const outflow = parsed.rows.filter((r) => r.amount < 0).reduce((a, r) => a + r.amount, 0);
-  const newNameError = accountId === '__new' ? accountNameError(state, newName) : null;
-  const valid = !newNameError && mapping.date !== -1 && mapping.description.length > 0 && (mapping.amount !== -1 || mapping.debit !== -1 || mapping.credit !== -1);
+  const valid = mapping.date !== -1 && mapping.description.length > 0 && (mapping.amount !== -1 || mapping.debit !== -1 || mapping.credit !== -1);
 
   const set = (patch: Partial<ColumnMapping>) => setMapping((m) => ({ ...m, ...patch }));
 
   const doImport = () => {
     const sig = headerSignature(header);
     onImport(`${file.name}: ${txs.length - dupes} new transactions${dupes ? `, ${dupes} duplicates skipped` : ''}`, (s) => {
-      let next = s;
-      let id = accountId;
-      if (accountId === '__new') {
-        id = uid('acct');
-        next = { ...next, accounts: [...next.accounts, { id, name: newName.trim(), type: newType }] };
-      }
-      next = applyImport(next, { fileName: file.name, source: 'file', accountId: id, rows: parsed.rows, skipped: parsed.skipped }).state;
+      const account = ensureAccount(s, accountName);
+      const next = applyImport(account.state, { fileName: file.name, source: 'file', accountId: account.id, rows: parsed.rows, skipped: parsed.skipped }).state;
       return { ...next, mappings: { ...next.mappings, [sig]: mapping } };
     });
   };
@@ -333,34 +298,12 @@ function FileMapper({ file, remaining, state, onSkip, onImport }: MapperProps) {
           <legend>Account</legend>
           <label className="field">
             <span>Import into</span>
-            <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              {state.accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({TYPE_LABEL[a.type]})
-                </option>
-              ))}
-              <option value="__new">+ New account…</option>
-            </Select>
+            <AccountPicker value={accountName} names={state.accounts.map((a) => a.name)} onCommit={setAccountName} />
           </label>
-          {accountId === '__new' && (
-            <>
-              <label className="field">
-                <span>Account name</span>
-                <Input value={newName} aria-invalid={newNameError ? true : undefined} onChange={(e) => setNewName(e.target.value)} />
-              </label>
-              {newNameError && <div className="small danger">{newNameError}</div>}
-              <label className="field">
-                <span>Type</span>
-                <Select value={newType} onChange={(e) => setNewType(e.target.value as AccountType)}>
-                  {(Object.keys(TYPE_LABEL) as AccountType[]).map((t) => (
-                    <option key={t} value={t}>
-                      {TYPE_LABEL[t]}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            </>
-          )}
+          <p className="small muted">
+            {existingAccount ? 'Adds to this existing account.' : 'Creates this account.'} Pick another or type any name; you can change it
+            later in the import history.
+          </p>
         </fieldset>
 
         <fieldset>

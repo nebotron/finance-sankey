@@ -1,5 +1,6 @@
 import { get, set, del } from 'idb-keyval';
 import type { AppState, Category, ImportRecord } from '../types';
+import { tidyAccounts } from './accounts';
 import { normalizeRule } from './categorize';
 import { BUILTIN_CATEGORY_IDS, DEFAULT_CATEGORIES, EXCLUDED_ID, EXPENSES_GROUP_ID, TAX_CATEGORY_ID, emptyState } from './defaults';
 
@@ -12,7 +13,7 @@ export function normalizeState(raw: unknown): AppState {
   const s = raw as Partial<AppState>;
   const state: AppState = {
     version: 3,
-    accounts: Array.isArray(s.accounts) ? s.accounts : [],
+    accounts: Array.isArray(s.accounts) ? s.accounts.map(({ id, name }) => ({ id, name })) : [] /* older data also had a type */,
     // Drop malformed per-transaction category overrides and notes.
     transactions: Array.isArray(s.transactions)
       ? s.transactions.map((t) => {
@@ -59,7 +60,7 @@ type LegacyCategory = Category & { kind?: 'income' | 'expense' | 'transfer' };
 /**
  * Data saved before categories could be nested gets an "Expenses" parent holding
  * every expense category except taxes, so the diagram shows income → taxes /
- * expenses / saved. Users can rearrange or remove it under Accounts & categories.
+ * expenses / saved. Users can rearrange or remove it under Categories & data.
  */
 function addExpensesGroup(categories: LegacyCategory[]): LegacyCategory[] {
   if (categories.some((c) => c.parentId)) return categories;
@@ -99,7 +100,7 @@ function dropKinds(categories: LegacyCategory[]): Category[] {
 
 /** Throws if storage can't be read, so callers never mistake a failure for "no data". */
 export async function loadState(): Promise<AppState> {
-  return normalizeState(await get(KEY));
+  return tidyAccounts(normalizeState(await get(KEY)));
 }
 
 export async function saveState(state: AppState): Promise<void> {

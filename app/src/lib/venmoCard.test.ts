@@ -74,7 +74,7 @@ describe('Venmo Credit Card statement PDFs', () => {
     expect(rows[0]).toEqual(['Date', 'Description', 'Amount']);
     expect(rows[1]).toEqual(['2026-12-03', 'AUTOPAYMENT', '500.00']);
     expect(rows[rows.length - 1]).toEqual(['2026-12-20', 'A', '-10.00']);
-    const parsed = applyMapping(rows, guessMapping(rows, 'credit')).rows;
+    const parsed = applyMapping(rows, guessMapping(rows, { signed: true })).rows;
     expect(parsed.map((r) => r.amount)).toEqual([500, -17.94, -1107.31, 5, -10]);
   });
 

@@ -1,6 +1,6 @@
 import Papa from 'papaparse';
 import { normalizeVenmo } from './venmo';
-import type { AccountType, ColumnMapping, Transaction } from '../types';
+import type { ColumnMapping, Transaction } from '../types';
 
 export function parseCsvText(text: string): string[][] {
   const venmo = normalizeVenmo(text.replace(/^\uFEFF/, ''));
@@ -32,7 +32,14 @@ function findCol(header: string[], patterns: RegExp[], exclude: number[] = []): 
   return -1;
 }
 
-export function guessMapping(rows: string[][], accountType: AccountType): ColumnMapping {
+export interface MappingHints {
+  /** Used to spot bank exports, whose signs are left alone. */
+  fileName?: string;
+  /** The rows already have money in as positive and money out as negative. */
+  signed?: boolean;
+}
+
+export function guessMapping(rows: string[][], hints: MappingHints = {}): ColumnMapping {
   const headerRow = findHeaderRow(rows);
   const header = rows[headerRow] ?? [];
   const date = findCol(header, [/^(transaction|trans\.?|trade|run) date/i, /^date$/i, /date/i]);
@@ -41,11 +48,13 @@ export function guessMapping(rows: string[][], accountType: AccountType): Column
   const credit = findCol(header, [/credit(?! card)/i, /deposit/i, /money in/i], [debit]);
   const descPrimary = findCol(header, [/^description$/i, /description/i, /payee/i, /merchant/i, /^name$/i, /details/i, /memo/i]);
   const description: number[] = [];
+  // Brokerage exports say what happened in an action column, next to the security traded.
+  const brokerage = findCol(header, [/^action$/i, /^symbol$/i, /^ticker$/i, /^quantity$/i, /^shares$/i]) !== -1;
   const action = findCol(header, [/^action$/i, /^type$/i, /transaction type/i]);
-  if (action !== -1 && accountType === 'investment') description.push(action);
+  if (action !== -1 && brokerage) description.push(action);
   if (descPrimary !== -1 && !description.includes(descPrimary)) description.push(descPrimary);
   const symbol = findCol(header, [/^symbol$/i]);
-  if (symbol !== -1 && accountType === 'investment') description.push(symbol);
+  if (symbol !== -1 && brokerage) description.push(symbol);
 
   const mapping: ColumnMapping = {
     headerRow,
@@ -56,16 +65,19 @@ export function guessMapping(rows: string[][], accountType: AccountType): Column
     credit: amount === -1 ? credit : -1,
     invert: false,
   };
-  mapping.invert = guessInvert(rows, mapping, accountType);
+  mapping.invert = !hints.signed && !brokerage && guessInvert(rows, mapping, hints.fileName ?? '');
   return mapping;
 }
 
 /**
  * Credit card exports disagree on sign: some show purchases as positive.
- * For credit accounts, if most rows are positive, assume purchases are positive.
+ * If most rows are positive, assume it's a card and purchases are positive, unless the
+ * file looks like a bank account's (a savings account may well have mostly deposits).
  */
-function guessInvert(rows: string[][], m: ColumnMapping, accountType: AccountType): boolean {
-  if (accountType !== 'credit' || m.amount === -1) return false;
+function guessInvert(rows: string[][], m: ColumnMapping, fileName: string): boolean {
+  if (m.amount === -1) return false;
+  if (/checking|savings|bank|debit|venmo/i.test(fileName)) return false;
+  if ((rows[m.headerRow] ?? []).some((h) => /balance/i.test(h))) return false;
   let pos = 0;
   let neg = 0;
   for (const row of rows.slice(m.headerRow + 1)) {

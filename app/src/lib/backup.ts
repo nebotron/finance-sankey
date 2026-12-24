@@ -93,7 +93,7 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isDate = (v: unknown): v is string => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 function isAccount(v: unknown): v is Account {
-  return isObj(v) && isStr(v.id) && isStr(v.name) && (v.type === 'credit' || v.type === 'bank' || v.type === 'investment');
+  return isObj(v) && isStr(v.id) && isStr(v.name);
 }
 function isTransaction(v: unknown): v is Transaction {
   return (
@@ -204,7 +204,7 @@ export function parseBackup(text: string): ParsedBackup {
     return { contents, partial, exportedAt, dataVersion, accounts: [], transactions: [], imports: [], categories, rules, mappings: {}, invalid };
   }
 
-  const accounts = pick(data.accounts, isAccount, invalid, 'accounts');
+  const accounts = pick(data.accounts, isAccount, invalid, 'accounts').map(({ id, name }) => ({ id, name }));
   const transactions = pick(data.transactions, isTransaction, invalid, 'transactions');
   const imports = dropRemovedImports(pick(data.imports, isImport, invalid, 'imports'));
   const mappings: Record<string, ColumnMapping> = {};

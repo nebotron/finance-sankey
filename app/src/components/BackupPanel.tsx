@@ -1,6 +1,7 @@
 import { Input } from './Findable';
 import { useMemo, useRef, useState } from 'react';
 import type { AppState } from '../types';
+import { tidyAccounts } from '../lib/accounts';
 import {
   backupFileName,
   createAccountsBackup,
@@ -114,7 +115,8 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
       const what = b.contents === 'rules' ? 'all current rules and categories' : 'ALL current data';
       if (!confirm(`Replace ${what} with the contents of ${fileName}? This cannot be undone.`)) return;
     }
-    const { state: next, added } = restoreBackup(state, b, mode);
+    const { state: restored, added } = restoreBackup(state, b, mode);
+    const next = tidyAccounts(restored);
     if (mode === 'replace') {
       onApply(
         next,
@@ -170,7 +172,7 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
           <span>
             <strong>Replace</strong> —{' '}
             {b.contents === 'rules'
-              ? 'swap your current rules and categories for these. Accounts and transactions are kept.'
+              ? 'swap your current rules and categories for these. Your imported transactions are kept.'
               : b.partial
                 ? 'delete all current data, including accounts not in this file, and use this file instead.'
                 : 'delete all current data and use this backup instead.'}

@@ -1,4 +1,5 @@
 import type { AppState } from '../types';
+import { tidyAccounts } from './accounts';
 import { createBackup, parseBackup, restoreBackup, type ParsedBackup } from './backup';
 import { emptyState } from './defaults';
 
@@ -121,7 +122,7 @@ export async function openDataLink(packed: string, getCurrent: () => AppState): 
   const backup = parseBackup(await unpackText(packed));
   const current = getCurrent();
   if (backup.contents === 'all' && !Object.keys(backup.invalid).length) {
-    const { state } = restoreBackup(current, backup, 'replace');
+    const state = tidyAccounts(restoreBackup(current, backup, 'replace').state);
     if (JSON.stringify(state) === JSON.stringify(current)) return { kind: 'same' };
     if (isUntouched(current)) return { kind: 'load', state, transactions: state.transactions.length };
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
-import { applyPayStatements, parsePayStatement, payStatementRows, segments, PAYROLL_ACCOUNT_ID, type PayStatement } from './payStatement';
+import { assignImport, ensureAccount } from './accounts';
+import { applyPayStatements, isPayStatementRow, parsePayStatement, payStatementRows, segments, PAYROLL_ACCOUNT_ID, type PayStatement } from './payStatement';
 import { categorizeAll } from './categorize';
 import { emptyState } from './defaults';
 import { expandFiles, isJunk } from './files';
@@ -208,7 +209,7 @@ describe('pay statements', () => {
     const state = { ...emptyState(), rules: emptyState().rules.filter((r) => !/withheld|premiums/.test(r.pattern)) };
     const statements = [ok(regular), ok(vest), ok(regular)];
     const { state: next, record } = applyPayStatements(state, statements, 'Pay statements (3)');
-    expect(next.accounts).toContainEqual({ id: PAYROLL_ACCOUNT_ID, name: 'Payroll', type: 'bank' });
+    expect(next.accounts).toContainEqual({ id: PAYROLL_ACCOUNT_ID, name: 'Payroll' });
     expect(record).toMatchObject({ accountId: PAYROLL_ACCOUNT_ID, added: 6, duplicates: 0 });
 
     const cats = categorizeAll(next.transactions, next.rules);
@@ -223,6 +224,17 @@ describe('pay statements', () => {
     const again = applyPayStatements(next, statements, 'again');
     expect(again.record).toMatchObject({ added: 0, duplicates: 6 });
     expect(again.state.rules.length).toBe(next.rules.length);
+  });
+
+  it('follows pay statements to the account they were moved to, and still recognizes them there', () => {
+    const first = applyPayStatements(emptyState(), [ok(regular)], 'x');
+    const withOther = ensureAccount(first.state, 'Checking').state;
+    const moved = assignImport(withOther, first.record.id, 'Checking').state;
+    expect(moved.accounts.map((a) => a.name)).toEqual(['Checking']);
+    expect(moved.transactions.every(isPayStatementRow)).toBe(true);
+    const again = applyPayStatements(moved, [ok(regular)], 'again');
+    expect(again.record).toMatchObject({ accountName: 'Checking', added: 0 });
+    expect(again.state.accounts).toHaveLength(1);
   });
 
   it('puts back a deleted category the rules need', () => {

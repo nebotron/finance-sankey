@@ -47,7 +47,7 @@ describe('parseDate', () => {
 describe('CSV mapping', () => {
   it('handles a credit card export where purchases are positive', () => {
     const rows = parseCsvText('Date,Description,Amount\n01/02/2025,TRADER JOE S #123,45.10\n01/03/2025,PAYMENT THANK YOU,-500.00\n01/05/2025,NETFLIX.COM,15.49\n');
-    const m = guessMapping(rows, 'credit');
+    const m = guessMapping(rows);
     expect(m.invert).toBe(true);
     const { rows: parsed } = applyMapping(rows, m);
     expect(parsed.map((r) => r.amount)).toEqual([-45.1, 500, -15.49]);
@@ -57,7 +57,7 @@ describe('CSV mapping', () => {
     const rows = parseCsvText(
       'Account Summary,,,\n"Checking ...1234",,,\n\nPosting Date,Details,Debit,Credit\n2025-01-15,ACME CORP PAYROLL,,3000.00\n2025-01-16,RENT PAYMENT,2200.00,\nTotal,,2200.00,3000.00\n',
     );
-    const m = guessMapping(rows, 'bank');
+    const m = guessMapping(rows);
     expect(m.headerRow).toBe(2);
     const { rows: parsed, skipped } = applyMapping(rows, m);
     expect(parsed).toEqual([
@@ -136,7 +136,7 @@ import { emptyState } from './defaults';
 
 describe('import history', () => {
   it('records counts, dedupes on re-import, and removing an import deletes only it and its entry', () => {
-    let s: AppState = { ...emptyState(), accounts: [{ id: 'a', name: 'Card', type: 'credit' }] };
+    let s: AppState = { ...emptyState(), accounts: [{ id: 'a', name: 'Card' }] };
     const rows = [
       { date: '2026-01-02', description: 'X', amount: -10 },
       { date: '2026-01-05', description: 'Y', amount: 25 },
@@ -266,8 +266,8 @@ describe('moveImport', () => {
     let s: AppState = {
       ...emptyState(),
       accounts: [
-        { id: 'a', name: 'Card', type: 'credit' },
-        { id: 'b', name: 'Checking', type: 'bank' },
+        { id: 'a', name: 'Card' },
+        { id: 'b', name: 'Checking' },
       ],
     };
     const rows = [
@@ -478,7 +478,7 @@ import { backupFileName, createAccountsBackup, createBackup, parseBackup, restor
 describe('backup export/import', () => {
   const withData = (): AppState => {
     const s = emptyState();
-    s.accounts = [{ id: 'acct-1', name: 'Card', type: 'credit' }];
+    s.accounts = [{ id: 'acct-1', name: 'Card' }];
     s.transactions = [{ id: 'tx-1', accountId: 'acct-1', date: '2026-01-02', description: 'Daycare', amount: -500 }];
     s.categories = [...s.categories, { id: 'cat-child', name: 'Childcare' }];
     s.rules = [{ id: 'r-child', pattern: 'daycare', categoryId: 'cat-child' }, ...s.rules];
@@ -501,7 +501,7 @@ describe('backup export/import', () => {
 
   it('exports only the chosen accounts, and merges them back without touching others', () => {
     const s = withData();
-    s.accounts.push({ id: 'acct-2', name: 'Checking', type: 'bank' });
+    s.accounts.push({ id: 'acct-2', name: 'Checking' });
     s.transactions.push({ id: 'tx-2', accountId: 'acct-2', date: '2026-01-03', description: 'Secret', amount: -9 });
     const imp = (id: string, accountId: string, accountName: string) => ({
       id, accountId, accountName, at: '2026-02-01T00:00:00Z', fileName: 'f.csv', source: 'file' as const,
@@ -574,7 +574,7 @@ describe('backup export/import', () => {
 describe('backup with nested categories and overrides', () => {
   it('keeps parents and per-transaction categories, remapping them on merge', () => {
     const src = emptyState();
-    src.accounts = [{ id: 'a1', name: 'Card', type: 'credit' }];
+    src.accounts = [{ id: 'a1', name: 'Card' }];
     src.categories = [...src.categories, { id: 'kids', name: 'Kids', parentId: 'expenses' }, { id: 'camp', name: 'Camp', parentId: 'kids' }];
     src.transactions = [{ id: 't1', accountId: 'a1', date: '2026-03-01', description: 'Camp', amount: -200, override: 'camp' }];
     const b = parseBackup(JSON.stringify(createBackup(src)));
@@ -649,35 +649,110 @@ describe('findMatchedTransfers', () => {
   });
 });
 
-import { accountNameError, renameAccount } from './accounts';
+import { adoptUntracked, assignImport, renameAccount, suggestAccountName } from './accounts';
 
-describe('renameAccount', () => {
-  const base = (): AppState => ({
-    ...emptyState(),
-    accounts: [
-      { id: 'a1', name: 'Visa', type: 'credit' },
-      { id: 'a2', name: 'Checking', type: 'bank' },
-    ],
-    transactions: [{ id: 't1', accountId: 'a1', date: '2025-01-02', description: 'x', amount: -5 }],
+describe('accounts of imports', () => {
+  const row = (description: string, amount = -5) => ({ date: '2026-01-02', description, amount });
+  /** Imports "a" and "b" in Visa and "c" in Checking. */
+  const base = () => {
+    let s: AppState = { ...emptyState(), accounts: [{ id: 'v', name: 'Visa' }, { id: 'c', name: 'Checking' }] };
+    const ids: Record<string, string> = {};
+    for (const [file, accountId] of [['a', 'v'], ['b', 'v'], ['c', 'c']]) {
+      const res = applyImport(s, { fileName: `${file}.csv`, source: 'file', accountId, rows: [row(file), row('shared', file === 'b' ? -6 : -7)], skipped: 0 });
+      s = res.state;
+      ids[file] = res.record.id;
+    }
+    return { s, ids };
+  };
+  const accountOf = (s: AppState, importId: string) => s.accounts.find((a) => a.id === s.imports.find((r) => r.id === importId)!.accountId)?.name;
+
+  it('gives one import a new account, leaving the others in the old one', () => {
+    const { s, ids } = base();
+    const { state } = assignImport(s, ids.a, '  Joint card ');
+    expect(accountOf(state, ids.a)).toBe('Joint card');
+    expect(accountOf(state, ids.b)).toBe('Visa');
+    const acct = state.accounts.find((a) => a.name === 'Joint card')!;
+    expect(state.transactions.filter((t) => t.importId === ids.a).every((t) => t.accountId === acct.id)).toBe(true);
   });
 
-  it('renames and trims, keeping transactions linked by id', () => {
-    const s = renameAccount(base(), 'a1', '  Chase Sapphire ');
-    expect(s.accounts[0]).toEqual({ id: 'a1', name: 'Chase Sapphire', type: 'credit' });
-    expect(s.transactions[0].accountId).toBe('a1');
+  it('renames in place when the import is all the account holds', () => {
+    const { s, ids } = base();
+    const { state } = assignImport(s, ids.c, 'Main checking');
+    expect(state.accounts).toEqual([{ id: 'v', name: 'Visa' }, { id: 'c', name: 'Main checking' }]);
+    expect(state.transactions).toBe(s.transactions);
   });
 
-  it('rejects empty and duplicate names (case-insensitive)', () => {
-    const s = base();
-    expect(accountNameError(s, '   ')).toMatch(/empty/);
-    expect(accountNameError(s, 'checking', 'a1')).toMatch(/already/);
-    expect(renameAccount(s, 'a1', 'CHECKING')).toBe(s);
-    expect(renameAccount(s, 'a1', '')).toBe(s);
+  it('joins an existing account whatever the case, drops duplicates and the emptied account', () => {
+    const { s, ids } = base();
+    const { state, duplicates } = assignImport(s, ids.c, 'visa');
+    expect(duplicates).toBe(1);
+    expect(state.accounts).toEqual([{ id: 'v', name: 'Visa' }]);
+    expect(accountOf(state, ids.c)).toBe('Visa');
   });
 
-  it('allows changing only the case of its own name', () => {
-    expect(accountNameError(base(), 'VISA', 'a1')).toBeNull();
-    expect(renameAccount(base(), 'a1', 'VISA').accounts[0].name).toBe('VISA');
+  it('keeps manual categories and notes when moving', () => {
+    const { s, ids } = base();
+    const tagged = { ...s, transactions: s.transactions.map((t) => (t.description === 'a' ? { ...t, override: 'rent', note: 'hi' } : t)) };
+    const { state } = assignImport(tagged, ids.a, 'Joint');
+    expect(state.transactions.find((t) => t.description === 'a')).toMatchObject({ override: 'rent', note: 'hi', importId: ids.a });
+  });
+
+  it('ignores empty and unchanged names, and allows changing only the case', () => {
+    const { s, ids } = base();
+    expect(assignImport(s, ids.a, '  ').state).toBe(s);
+    expect(assignImport(s, ids.a, 'Visa').state).toBe(s);
+    expect(accountOf(assignImport(s, ids.a, 'VISA').state, ids.b)).toBe('VISA');
+  });
+
+  it('renames an account for all its imports, or merges it into another', () => {
+    const { s, ids } = base();
+    expect(renameAccount(s, 'v', 'Amex').state.accounts[0]).toEqual({ id: 'v', name: 'Amex' });
+    const { state, duplicates } = renameAccount(s, 'v', 'Checking');
+    expect(duplicates).toBe(1);
+    expect(state.accounts).toEqual([{ id: 'c', name: 'Checking' }]);
+    expect([ids.a, ids.b].map((i) => accountOf(state, i))).toEqual(['Checking', 'Checking']);
+  });
+
+  it('removes an account with its last import', () => {
+    const { s, ids } = base();
+    expect(removeImport(s, ids.c).accounts.map((a) => a.name)).toEqual(['Visa']);
+    expect(removeImport(s, ids.a).accounts).toHaveLength(2);
+  });
+
+  it('suggests the account a similarly named file went to', () => {
+    const { s } = base();
+    const named = { ...s, imports: s.imports.map((r) => (r.accountId === 'c' ? { ...r, fileName: 'Chase_2026-01.csv' } : r)) };
+    expect(suggestAccountName(named, 'chase_2026-02 (1).csv')).toBe('Checking');
+    expect(suggestAccountName(named, 'Amex 2026.csv')).toBe('Amex 2026');
+  });
+
+  it('lists transactions from before import history as one import per account', () => {
+    const { s, ids } = base();
+    const old = { ...s, transactions: s.transactions.map(({ importId, ...t }) => (importId === ids.c ? { ...t, importId } : t)), imports: s.imports.filter((r) => r.id === ids.c) };
+    const next = adoptUntracked(old);
+    expect(next.imports).toHaveLength(2);
+    expect(next.imports[1]).toMatchObject({ accountId: 'v', added: 4, net: -23 });
+    expect(adoptUntracked(next)).toBe(next);
+    expect(accountOf(assignImport(next, next.imports[1].id, 'Old card').state, next.imports[1].id)).toBe('Old card');
+  });
+
+  it('forgets the account types that older versions stored', () => {
+    expect(normalizeState({ accounts: [{ id: 'a', name: 'Card' }] }).accounts).toEqual([{ id: 'a', name: 'Card' }]);
+  });
+});
+
+describe('sign and column guesses', () => {
+  const rows = (header: string, ...r: string[]) => parseCsvText([header, ...r].join('\n'));
+  it('leaves bank deposits alone', () => {
+    const data = ['01/02/2025,INTEREST,1.00', '01/03/2025,DEPOSIT,50.00'];
+    expect(guessMapping(rows('Date,Description,Amount', ...data), { fileName: 'savings.csv' }).invert).toBe(false);
+    expect(guessMapping(rows('Date,Description,Amount', ...data), { signed: true }).invert).toBe(false);
+    expect(guessMapping(rows('Date,Description,Amount,Balance', ...data)).invert).toBe(false);
+  });
+  it('combines action and symbol for brokerage exports without flipping signs', () => {
+    const m = guessMapping(rows('Run Date,Action,Symbol,Description,Amount', '01/02/2025,DIVIDEND,VTI,VANGUARD,10.00'));
+    expect(m.description).toEqual([1, 3, 2]);
+    expect(m.invert).toBe(false);
   });
 });
 
@@ -692,7 +767,7 @@ describe('transaction notes', () => {
   });
 
   it('round-trips notes through a backup', () => {
-    const state = { ...emptyState(), accounts: [{ id: 'a1', name: 'Card', type: 'credit' as const }], transactions: [tx({ note: 'reimbursable' })] };
+    const state = { ...emptyState(), accounts: [{ id: 'a1', name: 'Card' }], transactions: [tx({ note: 'reimbursable' })] };
     const b = parseBackup(JSON.stringify(createBackup(state)));
     expect(b.transactions[0].note).toBe('reimbursable');
     expect(parseBackup(JSON.stringify(createBackup({ ...state, transactions: [tx({ note: 7 }) as unknown as Transaction] }))).transactions).toHaveLength(0);

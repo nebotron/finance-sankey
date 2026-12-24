@@ -42,13 +42,25 @@ export function applyImport(state: AppState, input: ImportInput, now = new Date(
   };
 }
 
-/** Removes an import entirely: the transactions it added and its entry in the history. */
+/** Drops accounts that no import or transaction belongs to any more. */
+export function pruneAccounts(state: AppState): AppState {
+  const used = new Set([...state.imports.map((r) => r.accountId), ...state.transactions.map((t) => t.accountId)]);
+  const accounts = state.accounts.filter((a) => used.has(a.id));
+  return accounts.length === state.accounts.length ? state : { ...state, accounts };
+}
+
+/** Removes an import entirely: the transactions it added, its entry in the history, and its account if that's now empty. */
 export function removeImport(state: AppState, importId: string): AppState {
-  return {
+  return pruneAccounts({
     ...state,
     transactions: state.transactions.filter((t) => t.importId !== importId),
     imports: state.imports.filter((r) => r.id !== importId),
-  };
+  });
+}
+
+/** Removes every import, and with them all transactions and accounts. */
+export function clearImports(state: AppState): AppState {
+  return { ...state, transactions: [], imports: [], accounts: [] };
 }
 
 /**
@@ -67,7 +79,7 @@ export function moveImport(
   const mine = state.transactions.filter((t) => t.importId === importId);
   const others = state.transactions.filter((t) => t.importId !== importId);
   const have = new Set(others.map((t) => t.id));
-  const rederived = toTransactions(mine, accountId).map((t) => ({ ...t, importId }));
+  const rederived = toTransactions(mine, accountId).map((t, i) => ({ ...mine[i], id: t.id, accountId }));
   const kept = rederived.filter((t) => !have.has(t.id));
   return {
     state: {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../types';
+import { tidyAccounts } from './accounts';
 import { emptyState } from './defaults';
 import { backupTextFromFile, createDataLink, dataFromHash, isUntouched, openableHtml, openDataLink } from './openable';
 import { parseBackup } from './backup';
@@ -8,9 +9,9 @@ const SITE = 'https://example.github.io/finance-sankey/';
 
 function sample(n = 3): AppState {
   const s = emptyState();
-  s.accounts = [{ id: 'a', name: 'Café <card> 💳', type: 'credit' }];
+  s.accounts = [{ id: 'a', name: 'Café <card> 💳' }];
   s.transactions = Array.from({ length: n }, (_, i) => ({ id: `t${i}`, accountId: 'a', date: '2026-01-02', description: `Shop "${i}" & co`, amount: -i - 1 }));
-  return s;
+  return tidyAccounts(s); // as loaded in the app
 }
 const packed = async (s: AppState) => dataFromHash(new URL(await createDataLink(s, SITE)).hash)!;
 
