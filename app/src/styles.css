@@ -813,3 +813,192 @@ input.findable-control:not(:focus):not(:placeholder-shown) { -webkit-text-fill-c
   white-space: nowrap;
 }
 .uncat-note .link-btn { font-size: inherit; }
+
+.tab-icon, .tab-short { display: none; }
+.chart-wrap svg { touch-action: pan-y; }
+
+/* Touch screens: finger-sized controls. 16px text also stops iOS zooming in when a field is focused. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='file']), select, textarea.note-input,
+  .history-table .account-input { font-size: 16px; }
+  input:not([type='checkbox']):not([type='file']), select,
+  .filters.compact select, .filters.compact input:not([type='checkbox']),
+  .primary, .secondary, .ghost, .chip-btn, .tab, .file-btn { min-height: 40px; }
+  .file-btn { cursor: pointer; }
+  input[type='checkbox'], input[type='radio'] { width: 18px; height: 18px; flex-shrink: 0; }
+  .icon-btn { min-width: 40px; min-height: 40px; font-size: 16px; }
+  .chip, .filters.compact .chip { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+  .inline-check { min-height: 36px; }
+  .cat-cell .tag { padding: 6px 10px; font-size: 12px; }
+  button.tag { min-height: 32px; }
+  .note-add, .note-text { padding: 6px 12px 6px 0; font-size: 13px; }
+  .search-link { padding: 8px; margin: -6px 0; }
+  .table .sort-btn { padding: 8px 0; }
+  .history-table .actions .link-btn, .uncat-note .link-btn { padding: 8px 4px; margin-block: -4px; }
+  .account-options li { padding: 11px 10px; font-size: 15px; }
+}
+
+/* Phones, upright or on their side: a bottom tab bar, and wide tables become stacked cards. */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  :root { --tabbar: calc(56px + env(safe-area-inset-bottom)); }
+  html { scroll-padding-bottom: calc(var(--tabbar) + 12px); }
+  .topbar {
+    position: static;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  }
+  .brand, .privacy { white-space: nowrap; }
+  .content { padding: 12px 12px calc(var(--tabbar) + 24px); gap: 12px; }
+  .content > div { gap: 12px; }
+  /* Charts first render at a default width before being measured; clip so that never widens the page. */
+  .card { padding: 14px; overflow-x: clip; }
+
+  .tabs {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0 2px env(safe-area-inset-bottom);
+    background: var(--surface-1);
+    border-top: 1px solid var(--border);
+  }
+  .tab {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 4px 1px;
+    border-radius: 0;
+    font-size: 10.5px;
+    line-height: 1.2;
+  }
+  .tab.active, .tab.active:hover { background: none; color: var(--accent); }
+  .tab:focus-visible { outline-offset: -3px; }
+  .tab-icon {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .tab-short { display: inline; }
+  .tab-long { display: none; }
+
+  /* Overview: accounts on one swipeable row, so the chart starts near the top. */
+  .filters.compact > .field.chips {
+    flex-wrap: nowrap;
+    width: calc(100% + 24px);
+    margin: 0 -12px;
+    padding: 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filters.compact > .field.chips::-webkit-scrollbar { display: none; }
+  .filters.compact .chip { flex-shrink: 0; white-space: nowrap; }
+  .range-group { width: 100%; justify-content: space-between; }
+  .sankey-wrap { margin-top: 0; overscroll-behavior-x: contain; }
+  .monthly .card-head { gap: 8px; }
+
+  .filters { gap: 10px; }
+  .tx-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .tx-filters .field.grow { grid-column: 1 / -1; }
+  .tx-filters .findable { width: 100%; }
+  .tx-filters .checkbox-field { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; }
+
+  .retag > .findable, .retag > .new-category, .retag > .primary { flex: 1 1 100%; }
+  .new-category .findable { flex: 1 1 130px; }
+
+  /* Stacked tables */
+  .tx-table, .rules-table, .history-table, .categories-table,
+  .tx-table tbody, .rules-table tbody, .history-table tbody, .categories-table tbody { display: block; }
+  .tx-table tbody tr, .rules-table tbody tr, .history-table tbody tr, .categories-table tbody tr {
+    display: grid;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .tx-table td, .rules-table td, .history-table td, .categories-table td { padding: 0; border: none; min-width: 0; }
+  .tx-table .desc, .history-table .desc { min-width: 0; }
+  .rules-table .findable, .history-table .findable, .categories-table .findable,
+  .rules-table input, .rules-table select, .history-table .account-input,
+  .categories-table input, .categories-table select { width: 100%; }
+
+  .tx-table thead { display: block; border-bottom: 1px solid var(--border); }
+  .tx-table thead tr { display: flex; align-items: center; gap: 20px; }
+  .tx-table thead tr::before { content: 'Sort by'; font-size: 12px; color: var(--text-secondary); }
+  .tx-table thead th { padding: 4px 0; border: none; }
+  .tx-table thead th:not([aria-sort]) { display: none; }
+  .tx-table tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'desc desc amount' 'date account account' 'cat cat cat';
+  }
+  .tx-table .desc { grid-area: desc; font-weight: 500; }
+  .tx-table .tx-amount { grid-area: amount; align-self: start; font-weight: 600; }
+  .tx-table .tx-date { grid-area: date; font-size: 13px; color: var(--text-secondary); }
+  .tx-table .tx-account { grid-area: account; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .tx-table .tx-category { grid-area: cat; }
+  /* An empty note's button shares the date line, just above the category. */
+  .tx-table tbody tr { position: relative; }
+  .tx-table .tx-account { margin-right: 60px; }
+  .tx-table .note-add { position: absolute; right: 0; bottom: 52px; margin: 0; padding: 6px 0 6px 12px; }
+  .tx-table tr:has(.new-category) .note-add { display: none; }
+  .tx-table .empty-row { grid-column: 1 / -1; padding: 24px 0; }
+  .cat-cell > .findable { flex: 1 1 55%; }
+  .cat-cell select { width: 100%; max-width: none; }
+  .cat-cell .tag { flex: 0 1 auto; min-width: 72px; }
+  .cat-cell .new-category { flex-wrap: wrap; width: 100%; }
+  .cat-cell .new-category input { width: 100%; }
+
+  .rules-table thead, .history-table thead { display: none; }
+  .rules-table tbody tr {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas: 'idx pattern pattern' 'idx category category' 'idx count actions';
+  }
+  .rules-table .rule-idx { grid-area: idx; align-self: start; padding-top: 11px; font-size: 12px; }
+  .rules-table .rule-pattern { grid-area: pattern; }
+  .rules-table .rule-category { grid-area: category; }
+  .rules-table .rule-count { grid-area: count; text-align: left; font-size: 13px; }
+  .rules-table .rule-count::before { content: 'Applied / matches: '; color: var(--text-secondary); }
+  .rules-table .rule-count .link-btn { padding: 8px 4px; }
+  .rules-table .actions { grid-area: actions; }
+
+  .history-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .history-table .desc { grid-column: 1 / -1; order: -2; font-weight: 600; }
+  .history-table .history-account { grid-column: 1 / -1; order: -1; }
+  .history-table td[data-label] { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .history-table td[data-label='Time range'] { grid-column: span 2; }
+  .history-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--text-secondary); }
+  .history-table .actions { grid-column: 1 / -1; }
+
+  .categories-table tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: 'name name actions' 'parent count count';
+  }
+  .categories-table tbody tr { padding-left: calc(var(--depth, 0) * 16px); }
+  .categories-table .cat-name { grid-area: name; padding-left: 0 !important; /* the inline desktop indent */ }
+  .categories-table .cat-parent { grid-area: parent; }
+  .categories-table .cat-count { grid-area: count; font-size: 13px; }
+  .categories-table .cat-actions { grid-area: actions; }
+
+  /* The remaining (numeric) tables just tighten up. */
+  .retirement .table { font-size: 13px; }
+  .retirement .table th, .retirement .table td { padding: 7px 5px; }
+  .dropzone { padding: 24px 12px; }
+  .empty { padding: 40px 12px; }
+}
+
+/* The smallest phones */
+@media (max-width: 350px) {
+  .tab { font-size: 9px; padding-inline: 0; }
+  .topbar { gap: 8px; }
+  .brand { font-size: 14px; }
+  .privacy { font-size: 10.5px; }
+  .range-group { flex-wrap: wrap; gap: 8px; }
+}

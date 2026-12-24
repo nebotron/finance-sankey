@@ -1,5 +1,5 @@
 import { Select, Input } from './Findable';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import type { AppState } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
@@ -108,18 +108,18 @@ export function SettingsView({ state, categorized, update }: Props) {
             Add
           </button>
         </div>
-        <table className="table">
+        <table className="table categories-table">
           <tbody>
             {tree.map(({ category: c, depth, hasChildren }) => (
-              <tr key={c.id} className={hasChildren ? 'parent-row' : undefined}>
-                <td style={{ paddingLeft: `${10 + depth * 20}px` }}>
+              <tr key={c.id} className={hasChildren ? 'parent-row' : undefined} style={{ '--depth': depth } as CSSProperties}>
+                <td className="cat-name" style={{ paddingLeft: `${10 + depth * 20}px` }}>
                   <Input
                     value={c.name}
                     aria-label="Category name"
                     onChange={(e) => update((s) => ({ ...s, categories: s.categories.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)) }))}
                   />
                 </td>
-                <td>
+                <td className="cat-parent">
                   <Select
                     className="parent-select"
                     value={parents.get(c.id) ?? ''}
@@ -135,8 +135,8 @@ export function SettingsView({ state, categorized, update }: Props) {
                     ))}
                   </Select>
                 </td>
-                <td className="num muted">{catCount.get(c.id) ?? 0} transactions</td>
-                <td className="num">
+                <td className="num muted cat-count">{catCount.get(c.id) ?? 0} transactions</td>
+                <td className="num cat-actions">
                   {BUILTIN_CATEGORY_IDS.has(c.id) ? (
                     <span className="small muted">{c.id === EXCLUDED_ID || c.id === SAVINGS_ID ? 'built-in' : 'built-in fallback'}</span>
                   ) : (

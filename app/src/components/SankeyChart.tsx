@@ -31,6 +31,12 @@ const LABEL_PAD = 8;
 const MIN_COLUMN_GAP = 40;
 /** Narrowest a label may be squeezed before the chart scrolls instead. */
 const MIN_LABEL = 44;
+/** Below this width (phones) the chart gets taller, and scrolls sideways rather than cutting labels to nothing. */
+const NARROW = 600;
+const NARROW_COLUMN_GAP = 28;
+const NARROW_MIN_LABEL = 108;
+/** Fingers can't hit a thin bar, so on touch screens a node's label is part of its tap target. */
+const TOUCH = window.matchMedia('(pointer: coarse)').matches;
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 /** Rendered width of `text` in the page's font, at the given size and weight. */
@@ -150,6 +156,7 @@ function layoutFlows(
   height: number,
   sp: Spacing,
   colWidth: Map<number, number>,
+  minGap: number,
 ) {
   const inflow = new Map<string, number>();
   const outflow = new Map<string, number>();
@@ -182,7 +189,7 @@ function layoutFlows(
   // equal gaps for the ribbons.
   const wOf = (col: number) => colWidth.get(col) ?? NODE_WIDTH;
   const used = colKeys.reduce((a, c) => a + wOf(c), 0);
-  const gap = colKeys.length > 1 ? Math.max(MIN_COLUMN_GAP, (width - used) / (colKeys.length - 1)) : 0;
+  const gap = colKeys.length > 1 ? Math.max(minGap, (width - used) / (colKeys.length - 1)) : 0;
   const xStart = new Map<number, number>();
   let xCursor = 0;
   for (const c of colKeys) {
@@ -289,7 +296,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(320, Math.floor(entry.contentRect.width))));
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(240, Math.floor(entry.contentRect.width))));
     ro.observe(el);
     // Room left on screen for the chart once the card is scrolled to sit just
     // under the sticky top bar: the window, less the bar, the card's heading
@@ -302,10 +309,18 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
       setAvail(Math.floor(window.innerHeight - bar - above - below - 16));
     };
     measure();
-    window.addEventListener('resize', measure);
+    // Phone browsers resize the window as their address bar slides away; only a
+    // width change (e.g. rotating) should re-fit the chart there, or it would jump while scrolling.
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      if (TOUCH && window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      measure();
+    };
+    window.addEventListener('resize', onResize);
     return () => {
       ro.disconnect();
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
 
@@ -314,7 +329,10 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   const perColumn = new Map<number, number>();
   for (const n of nodes) if (n.column !== 0) perColumn.set(n.column, (perColumn.get(n.column) ?? 0) + 1);
   const busiest = Math.max(0, ...perColumn.values());
-  const height = Math.round(Math.max(MIN_HEIGHT, Math.min(avail, width * 0.6)));
+  const narrow = width < NARROW;
+  const minGap = narrow ? NARROW_COLUMN_GAP : MIN_COLUMN_GAP;
+  const ideal = narrow ? Math.max(width, busiest * 24 + 140) : width * 0.6;
+  const height = Math.round(Math.max(MIN_HEIGHT, Math.min(avail, ideal)));
   const spacing = useMemo(() => chooseSpacing(height - TOP - BOTTOM, busiest), [height, busiest]);
 
   // Width of each column: its widest label, plus the bar and padding (the
@@ -349,7 +367,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
     for (const n of nodes) natural.set(n.column, Math.max(natural.get(n.column) ?? 0, widthOf(n, full(n))));
     const cols = [...natural.keys()].sort((x, y) => x - y);
     const chrome = NODE_WIDTH + LABEL_PAD * 2;
-    const room = width - (cols.length - 1) * MIN_COLUMN_GAP - cols.length * chrome;
+    const room = width - (cols.length - 1) * minGap - cols.length * chrome;
     let cap = Infinity;
     const sorted = [...natural.values()].sort((x, y) => x - y);
     if (sorted.reduce((x, y) => x + y, 0) > room) {
@@ -357,7 +375,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
       for (let i = 0; i < sorted.length; i++) {
         const share = left / (sorted.length - i);
         if (sorted[i] > share) {
-          cap = Math.max(MIN_LABEL, share);
+          cap = Math.max(narrow ? NARROW_MIN_LABEL : MIN_LABEL, share);
           break;
         }
         left -= sorted[i];
@@ -399,14 +417,15 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
   }, [nodes, links, income, spacing.mode, width]);
 
   const layout = useMemo(
-    () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, colWidth) : null),
-    [nodes, links, width, height, spacing, colWidth],
+    () => (nodes.length ? layoutFlows(nodes, links, width, height, spacing, colWidth, minGap) : null),
+    [nodes, links, width, height, spacing, colWidth, minGap],
   );
 
   if (!layout) return null;
   const pctOfIncome = (v: number) => (income > 0 ? fmtPct(v / income) : '—');
 
   return (
+    <>
     <div className="sankey-wrap" ref={wrapRef}>
       <svg width={layout.width} height={height} role="img" aria-label="Sankey diagram of income flowing into spending categories and savings">
         <g className="links">
@@ -452,12 +471,14 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
             // the label to meet them.
             const labelH = spacing.mode === 'two-line' || isHub ? 34 : 18;
             const leaves = layout.links.some((l) => l.source === n);
-            const labelEnd =
-              labelX +
+            const labelW =
               (spacing.mode === 'one-line' && !isHub
                 ? textWidth(label.name, 12, 600) + (label.value ? 6 + textWidth(label.value, 11, 400) : 0)
-                : Math.max(textWidth(label.name, 13, 600), textWidth(label.value, 12, 400))) +
-              6;
+                : Math.max(textWidth(label.name, 13, 600), textWidth(label.value, 12, 400))) + 6;
+            const labelEnd = labelX + labelW;
+            const hitX0 = TOUCH && onLeft ? labelX - labelW : x0 - 6;
+            const hitX1 = TOUCH && !onLeft ? Math.max(x1 + 6, labelEnd) : x1 + 6;
+            const hitH = Math.max(TOUCH ? spacing.slot + spacing.gap : 8, y1 - y0 + 8);
             const blockStart = x1 - x0 <= NODE_WIDTH ? x1 : y1 - y0 >= labelH ? x0 : leaves ? Math.min(x1, labelEnd) : x1;
             return (
               <g
@@ -476,7 +497,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
               >
                 {label.truncated && <title>{`${n.name}: ${fmtMoney(n.value ?? 0)} · ${pctOfIncome(n.value ?? 0)}`}</title>}
                 {/* Generous invisible hit target around the node bar */}
-                <rect className="hit" x={x0 - 6} y={y0 - 4} width={x1 - x0 + 12} height={Math.max(8, y1 - y0 + 8)} />
+                <rect className="hit" x={hitX0} y={TOUCH ? cy - hitH / 2 : y0 - 4} width={hitX1 - hitX0} height={hitH} />
                 {blockStart < x1 && (
                   <rect className="block" x={blockStart} y={y0} width={x1 - blockStart} height={Math.max(2, y1 - y0)} rx={2} />
                 )}
@@ -521,5 +542,7 @@ export function SankeyChart({ nodes, links, income, onSelect, selectedKey = null
         </g>
       </svg>
     </div>
+    {narrow && layout.width > width && <p className="hint">Swipe sideways to see the whole chart. Tap a flow for its monthly history.</p>}
+    </>
   );
 }

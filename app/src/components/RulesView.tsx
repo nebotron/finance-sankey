@@ -107,8 +107,8 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                 const m = matches.get(r.id) ?? 0;
                 return (
                   <tr key={r.id} className={!r.pattern.trim() ? 'warn-row' : ''}>
-                    <td className="muted">{idx + 1}</td>
-                    <td>
+                    <td className="muted rule-idx">{idx + 1}</td>
+                    <td className="rule-pattern">
                       <Input
                         className="pattern"
                         value={r.pattern}
@@ -117,13 +117,13 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
                         aria-label="Pattern"
                       />
                     </td>
-                    <td>
+                    <td className="rule-category">
                       <CategorySelect categories={state.categories} value={r.categoryId} onChange={(v) => setRule(r.id, { categoryId: v })}
                         ariaLabel="Category"
                         onCreate={categoryCreator(state.categories, update)}
                       />
                     </td>
-                    <td className="num">
+                    <td className="num rule-count">
                       <button
                         className="link-btn"
                         disabled={!m}

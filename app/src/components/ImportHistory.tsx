@@ -108,7 +108,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
               const range = describeRange(r.dateFrom, r.dateTo);
               return (
                 <tr key={r.id}>
-                  <td className="nowrap">
+                  <td className="nowrap" data-label="Imported">
                     {r.at ? fmtDay(r.at) : <span className="muted" title="Imported before import history was kept">—</span>}
                     {r.at && <div className="small muted">{fmtClock(r.at)}</div>}
                   </td>
@@ -116,7 +116,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                     {r.fileName}
                     {r.source === 'sample' && <span className="tag"> sample</span>}
                   </td>
-                  <td className="nowrap">
+                  <td className="nowrap history-account">
                     <AccountPicker
                       className="account-input"
                       aria-label={`Account for ${r.fileName}`}
@@ -125,18 +125,18 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
                       onCommit={(name) => assign(r, name)}
                     />
                   </td>
-                  <td className="nowrap">
+                  <td className="nowrap" data-label="Time range">
                     {range.range}
                     {range.span && <div className="small muted">{range.span}</div>}
                   </td>
-                  <td className="num">{r.rows}</td>
-                  <td className="num">
+                  <td className="num" data-label="Rows">{r.rows}</td>
+                  <td className="num" data-label="Added">
                     {r.added}
                     {left !== r.added && <div className="small muted">{left} remain</div>}
                   </td>
-                  <td className="num">{r.duplicates}</td>
-                  <td className="num">{r.skipped}</td>
-                  <td className={`num nowrap ${r.net >= 0 ? 'pos' : ''}`}>{fmtMoneyExact(r.net)}</td>
+                  <td className="num" data-label="Duplicates">{r.duplicates}</td>
+                  <td className="num" data-label="Ignored lines">{r.skipped}</td>
+                  <td className={`num nowrap ${r.net >= 0 ? 'pos' : ''}`} data-label="Net">{fmtMoneyExact(r.net)}</td>
                   <td className="nowrap actions">
                     {left > 0 && (
                       <button className="link-btn" onClick={() => onShowTransactions({ importId: r.id })}>
