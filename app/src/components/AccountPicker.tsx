@@ -45,11 +45,7 @@ export function AccountPicker({ value, names, onCommit, className, ...aria }: Pr
   useEffect(() => {
     if (!pos) return;
     const onMove = (e: Event) => {
-      if (!(e.target instanceof Element && e.target.id === listId)) {
-        // The on-screen keyboard scrolls and resizes the page as it opens; follow the field instead of closing.
-        if (document.activeElement === input.current && window.matchMedia('(pointer: coarse)').matches) openList();
-        else close();
-      }
+      if (!(e.target instanceof Element && e.target.id === listId)) close();
     };
     window.addEventListener('scroll', onMove, true);
     window.addEventListener('resize', onMove);

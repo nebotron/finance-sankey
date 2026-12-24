@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fmtMoney, fmtPct } from '../lib/format';
 
 const M = { l: 64, r: 16, t: 14, b: 34 };
 const H = 280;
 
-function useWidth(min = 240) {
+function useWidth(min = 320) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
   useEffect(() => {
@@ -64,17 +64,13 @@ function ChartFrame({
   onMove?: (px: number) => void;
   onLeave?: () => void;
 }) {
-  // Pointer events, so dragging a finger along the chart scrubs through it like a mouse does.
-  const move = onMove ? (e: PointerEvent<SVGSVGElement>) => onMove(e.clientX - e.currentTarget.getBoundingClientRect().left - M.l) : undefined;
   return (
     <svg
       width={frame.width}
       height={H}
       role="img"
       aria-label={label}
-      onPointerDown={move}
-      onPointerMove={move}
-      onPointerCancel={onLeave}
+      onMouseMove={onMove ? (e) => onMove(e.clientX - e.currentTarget.getBoundingClientRect().left - M.l) : undefined}
       onMouseLeave={onLeave}
     >
       <g transform={`translate(${M.l},${M.t})`}>
