@@ -597,7 +597,7 @@ button:disabled {
   padding: 0;
   list-style: none;
 }
-.restore-mode {
+.restore-mode, .account-picks {
   border: none;
   margin: 0;
   padding: 0;
@@ -605,9 +605,10 @@ button:disabled {
   flex-direction: column;
   gap: 8px;
 }
-.restore-mode legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
-.restore-mode label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
-.restore-mode input { margin-top: 3px; }
+.restore-mode legend, .account-picks legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.restore-mode label, .account-picks label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.restore-mode input, .account-picks input { margin-top: 3px; }
+.account-picks + .link-btn { margin-top: 8px; }
 .primary.danger-fill { background: var(--danger); }
 /* Clickable links */
 .link.clickable { cursor: pointer; }
