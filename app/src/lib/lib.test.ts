@@ -473,7 +473,7 @@ describe('averageMonthlyExpenses', () => {
   });
 });
 
-import { backupFileName, createAccountsBackup, createBackup, parseBackup, restoreBackup } from './backup';
+import { backupFileName, createBackup, createExport, parseBackup, restoreBackup } from './backup';
 
 describe('backup export/import', () => {
   const withData = (): AppState => {
@@ -509,7 +509,7 @@ describe('backup export/import', () => {
     });
     s.imports = [imp('imp-1', 'acct-1', 'Card'), imp('imp-2', 'acct-2', 'Checking')];
 
-    const file = createAccountsBackup(s, new Set(['acct-1']));
+    const file = createExport(s, { accountIds: new Set(['acct-1']), rules: true });
     expect(backupFileName(file, new Date('2026-03-04T12:00:00Z'))).toBe('finance-sankey-accounts-2026-03-04.json');
     expect(JSON.stringify(file)).not.toMatch(/Secret|Checking|acct-2/);
     const b = parseBackup(JSON.stringify(file));
@@ -524,7 +524,30 @@ describe('backup export/import', () => {
     expect(state.transactions.map((t) => t.id)).toEqual(['tx-2', 'tx-1']);
 
     // Choosing every account is just a full backup.
-    expect(createAccountsBackup(s, new Set(['acct-1', 'acct-2'])).partial).toBeUndefined();
+    const all = new Set(['acct-1', 'acct-2']);
+    expect(createExport(s, { accountIds: all, rules: true })).toMatchObject({ contents: 'all', data: s });
+    expect(createExport(s, { accountIds: all, rules: true }).partial).toBeUndefined();
+    expect(createExport(s, { accountIds: new Set(), rules: true }).contents).toBe('rules');
+  });
+
+  it('exports transactions without rules, which leave the current rules and categories alone', () => {
+    const s = withData();
+    s.transactions = [{ ...s.transactions[0], override: 'cat-child' }];
+    const file = createExport(s, { accountIds: new Set(['acct-1']), rules: false });
+    expect(file.data.rules).toBeUndefined();
+    expect(file.data.categories).toBeUndefined();
+    const b = parseBackup(JSON.stringify(file));
+    expect(b.contents).toBe('transactions');
+    for (const mode of ['merge', 'replace'] as const) {
+      const current = emptyState();
+      const { state } = restoreBackup(current, b, mode);
+      expect(state.rules).toEqual(current.rules);
+      expect(state.categories).toEqual(current.categories);
+      expect(state.transactions).toHaveLength(1);
+      // Its hand-picked category doesn't exist here.
+      expect(state.transactions[0].override).toBeUndefined();
+      expect(restoreBackup(s, b, mode).state.transactions[0].override).toBe('cat-child');
+    }
   });
 
   it('accepts bare-state files from earlier versions', () => {

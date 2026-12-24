@@ -7,6 +7,7 @@ import { applyImport } from '../lib/imports';
 import { loadSampleData } from '../lib/samples';
 import { ensureAccount, findAccount, suggestAccountName } from '../lib/accounts';
 import { AccountPicker } from './AccountPicker';
+import { BackupPanel } from './BackupPanel';
 import { ImportHistory } from './ImportHistory';
 import type { TxFilter } from './TransactionsView';
 import { fmtMoneyExact } from '../lib/format';
@@ -18,6 +19,7 @@ import { expandFiles, filesFromDrop } from '../lib/files';
 interface Props {
   state: AppState;
   update: Updater;
+  replaceState: (s: AppState) => void;
   onDone: () => void;
   onShowTransactions: (f: Partial<TxFilter>) => void;
 }
@@ -58,7 +60,7 @@ function statementsToPending(statements: CardStatement[], names: string[]): Pend
   };
 }
 
-export function ImportView({ state, update, onDone, onShowTransactions }: Props) {
+export function ImportView({ state, update, replaceState, onDone, onShowTransactions }: Props) {
   const [queue, setQueue] = useState<PendingFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -234,6 +236,8 @@ export function ImportView({ state, update, onDone, onShowTransactions }: Props)
       )}
 
       <ImportHistory state={state} update={update} onShowTransactions={onShowTransactions} />
+
+      <BackupPanel state={state} replaceState={replaceState} />
     </div>
   );
 }

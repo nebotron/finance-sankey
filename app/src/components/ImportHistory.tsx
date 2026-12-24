@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { AppState, ImportRecord } from '../types';
 import type { Updater } from '../App';
-import { clearImports, describeRange, removeImport } from '../lib/imports';
+import { describeRange, removeImport } from '../lib/imports';
 import { assignImport, findAccount, renameAccount } from '../lib/accounts';
 import { AccountPicker } from './AccountPicker';
 import { fmtMoneyExact } from '../lib/format';
@@ -65,26 +65,7 @@ export function ImportHistory({ state, update, onShowTransactions }: Props) {
 
   return (
     <section className="card">
-      <div className="history-head">
-        <h2>Import history</h2>
-        {state.transactions.length > 0 && (
-          <button
-            className="secondary danger"
-            onClick={() => {
-              const n = state.transactions.length;
-              if (
-                confirm(
-                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories and remembered CSV column mappings are kept. This cannot be undone.`,
-                )
-              ) {
-                update(clearImports);
-              }
-            }}
-          >
-            Clear all imported data
-          </button>
-        )}
-      </div>
+      <h2>Import history</h2>
       <p className="small muted">Click an account name to type a new one or pick another account.</p>
       {change && change.after === state && (
         <div className="banner info account-change" role="status">

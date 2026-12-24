@@ -58,11 +58,6 @@ export function removeImport(state: AppState, importId: string): AppState {
   });
 }
 
-/** Removes every import, and with them all transactions and accounts. */
-export function clearImports(state: AppState): AppState {
-  return { ...state, transactions: [], imports: [], accounts: [] };
-}
-
 /**
  * Moves an import's transactions to another account. Transaction ids include
  * the account, so they are re-derived; any that the target account already has

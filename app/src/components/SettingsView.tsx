@@ -3,26 +3,22 @@ import { useMemo, useState } from 'react';
 import type { AppState } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
-import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, SAVINGS_ID, emptyState, uid } from '../lib/defaults';
+import { BUILTIN_CATEGORY_IDS, EXCLUDED_ID, SAVINGS_ID, uid } from '../lib/defaults';
 import { categoryTree, parentOptions, resolveParents } from '../lib/hierarchy';
 import { mergeCategories, mergeError } from '../lib/merge';
-import { BackupPanel } from './BackupPanel';
 import { CategoryOptions } from './CategorySelect';
-import { clearImports } from '../lib/imports';
 
 interface Props {
   state: AppState;
   categorized: Map<string, Categorized>;
   update: Updater;
-  replaceState: (s: AppState) => void;
 }
 
-export function SettingsView({ state, categorized, update, replaceState }: Props) {
+export function SettingsView({ state, categorized, update }: Props) {
   const [newCat, setNewCat] = useState('');
   const [newParent, setNewParent] = useState('');
   const tree = useMemo(() => categoryTree(state.categories), [state.categories]);
   const parents = useMemo(() => resolveParents(state.categories), [state.categories]);
-  const [msg, setMsg] = useState<string | null>(null);
   const [mergeFrom, setMergeFrom] = useState('');
   const [mergeTo, setMergeTo] = useState('');
   const [mergeMsg, setMergeMsg] = useState<string | null>(null);
@@ -207,50 +203,6 @@ export function SettingsView({ state, categorized, update, replaceState }: Props
         </div>
         {mergeFrom && mergeTo && mergeProblem && <div className="small danger">{mergeProblem}</div>}
         {mergeMsg && <div className="banner info" role="status">{mergeMsg}</div>}
-      </section>
-
-      <section className="card">
-        <h2>Your data</h2>
-        <p className="muted">
-          All data lives in this browser's IndexedDB storage on this device — it is never sent to a server. Clearing site data in your
-          browser deletes it, so export a backup occasionally. Backups also let you move your data — or just your rules and categories — to another browser or computer.
-        </p>
-        <BackupPanel state={state} replaceState={replaceState} onMessage={setMsg} />
-        {msg && <div className="banner info" role="status">{msg}</div>}
-        <h3>Start over</h3>
-        <div className="actions-row">
-          <button
-            className="secondary danger"
-            disabled={state.transactions.length === 0 && state.imports.length === 0}
-            onClick={() => {
-              const n = state.transactions.length;
-              if (
-                confirm(
-                  `Delete all ${n} imported transaction${n === 1 ? '' : 's'} and the import history? Your rules, categories and remembered CSV column mappings are kept. This cannot be undone.`,
-                )
-              ) {
-                update(clearImports);
-                setMsg('Imported data deleted. Rules and categories were kept.');
-              }
-            }}
-          >
-            Clear imported data (keep rules)
-          </button>
-          <button
-            className="secondary danger"
-            onClick={() => {
-              if (confirm('Delete ALL transactions, rules and categories from this browser? This cannot be undone.')) {
-                replaceState(emptyState());
-                setMsg('All data deleted.');
-              }
-            }}
-          >
-            Delete all data
-          </button>
-        </div>
-        <p className="small muted">
-          {state.transactions.length} transactions · {state.rules.length} rules · {state.categories.length} categories
-        </p>
       </section>
     </div>
   );

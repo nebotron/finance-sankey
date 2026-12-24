@@ -4,11 +4,9 @@ import type { AppState } from '../types';
 import { tidyAccounts } from '../lib/accounts';
 import {
   backupFileName,
-  createAccountsBackup,
-  createBackup,
+  createExport,
   parseBackup,
   restoreBackup,
-  type BackupFile,
   type ParsedBackup,
   type RestoreMode,
 } from '../lib/backup';
@@ -17,7 +15,6 @@ import { backupTextFromFile, createDataLink, openableHtml } from '../lib/openabl
 interface Props {
   state: AppState;
   replaceState: (s: AppState) => void;
-  onMessage: (msg: string) => void;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -28,72 +25,6 @@ function download(text: string, type: string, name: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
-function downloadJson(file: BackupFile) {
-  download(JSON.stringify(file, null, 1), 'application/json', backupFileName(file));
-}
-
-/** Lets the user tick which accounts to export. Nothing is ticked at first. */
-function AccountExport({ state, onClose }: { state: AppState; onClose: () => void }) {
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const counts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const t of state.transactions) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
-    return m;
-  }, [state.transactions]);
-  // Work from the current accounts, so one deleted while the panel is open drops out.
-  const chosen = state.accounts.filter((a) => picked.has(a.id));
-  const allChosen = chosen.length === state.accounts.length;
-  const txTotal = chosen.reduce((n, a) => n + (counts.get(a.id) ?? 0), 0);
-
-  return (
-    <div id="account-export" className="card-inset" role="region" aria-label="Export selected accounts">
-      <h3>Export selected accounts</h3>
-      <fieldset className="account-picks">
-        <legend>Accounts to include</legend>
-        {state.accounts.map((a) => (
-          <label key={a.id}>
-            <Input
-              type="checkbox"
-              checked={picked.has(a.id)}
-              onChange={(e) => {
-                const next = new Set(picked);
-                if (e.target.checked) next.add(a.id);
-                else next.delete(a.id);
-                setPicked(next);
-              }}
-            />
-            <span>
-              {a.name} <span className="small muted">{plural(counts.get(a.id) ?? 0, 'transaction')}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <button className="link-btn" onClick={() => setPicked(allChosen ? new Set() : new Set(state.accounts.map((a) => a.id)))}>
-        {allChosen ? 'Select none' : 'Select all'}
-      </button>
-      <p className="hint">
-        The file has these accounts' transactions and import history, plus <strong>all</strong> your categories, rules and CSV column
-        layouts.
-      </p>
-      <div className="actions-row">
-        <button
-          className="primary"
-          disabled={chosen.length === 0}
-          onClick={() => {
-            downloadJson(createAccountsBackup(state, new Set(chosen.map((a) => a.id))));
-            onClose();
-          }}
-        >
-          {chosen.length ? `Export ${plural(chosen.length, 'account')} (${plural(txTotal, 'transaction')})` : 'Export'}
-        </button>
-        <button className="secondary" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
 }
 
 interface PreviewProps {
@@ -112,7 +43,7 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
 
   const apply = () => {
     if (mode === 'replace') {
-      const what = b.contents === 'rules' ? 'all current rules and categories' : 'ALL current data';
+      const what = b.contents === 'rules' ? 'all current rules and categories' : b.contents === 'transactions' ? 'ALL current transactions' : 'ALL current data';
       if (!confirm(`Replace ${what} with the contents of ${fileName}? This cannot be undone.`)) return;
     }
     const { state: restored, added } = restoreBackup(state, b, mode);
@@ -122,7 +53,7 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
         next,
         b.contents === 'rules'
           ? `Rules restored: ${plural(added.rules, 'rule')}, ${plural(added.categories, 'category', 'categories')}.`
-          : `Backup restored: ${plural(added.transactions, 'transaction')}, ${plural(added.rules, 'rule')}.`,
+          : `Backup restored: ${plural(added.transactions, 'transaction')}${b.contents === 'all' ? `, ${plural(added.rules, 'rule')}` : ''}.`,
       );
     } else {
       const parts = [
@@ -140,11 +71,11 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
     <div className="restore-preview card-inset" role="region" aria-label="Backup to import">
       <h3>Import {fileName}</h3>
       <p className="small muted">
-        {b.contents === 'rules' ? 'Rules & categories backup' : b.partial ? 'Backup of selected accounts' : 'Full backup'}
+        {b.contents === 'rules' ? 'Rules & categories backup' : b.partial ? 'Backup of selected accounts' : b.contents === 'transactions' ? 'Transactions backup' : 'Full backup'}
         {b.exportedAt ? `, exported ${new Date(b.exportedAt).toLocaleString()}` : ', from an earlier version of this app'}
       </p>
       <ul className="restore-counts">
-        {b.contents === 'all' && (
+        {b.contents !== 'rules' && (
           <>
             <li>
               {plural(b.accounts.length, 'account')}
@@ -154,8 +85,12 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
             <li>{plural(b.imports.length, 'import history entry', 'import history entries')}</li>
           </>
         )}
-        <li>{plural(b.categories.length, 'category', 'categories')}</li>
-        <li>{plural(b.rules.length, 'rule')}</li>
+        {b.contents !== 'transactions' && (
+          <>
+            <li>{plural(b.categories.length, 'category', 'categories')}</li>
+            <li>{plural(b.rules.length, 'rule')}</li>
+          </>
+        )}
       </ul>
 
       <fieldset className="restore-mode">
@@ -173,7 +108,9 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
             <strong>Replace</strong> —{' '}
             {b.contents === 'rules'
               ? 'swap your current rules and categories for these. Your imported transactions are kept.'
-              : b.partial
+              : b.contents === 'transactions'
+                ? 'delete all current accounts and transactions and use these instead. Your rules and categories are kept.'
+                : b.partial
                 ? 'delete all current data, including accounts not in this file, and use this file instead.'
                 : 'delete all current data and use this backup instead.'}
           </span>
@@ -203,14 +140,38 @@ export function RestorePreview({ state, backup: b, fileName, onApply, onCancel }
   );
 }
 
-export function BackupPanel({ state, replaceState, onMessage }: Props) {
+/** Exports what's ticked (everything, at first) and imports files exported earlier. */
+export function BackupPanel({ state, replaceState }: Props) {
   const [pending, setPending] = useState<{ id: number; fileName: string; backup: ParsedBackup } | null>(null);
-  const [pickingAccounts, setPickingAccounts] = useState(false);
+  // Tracks what's left out, so accounts imported while this is open start out ticked.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [withRules, setWithRules] = useState(true);
+  const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const pickFile = async (file: File) => {
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of state.transactions) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
+    return m;
+  }, [state.transactions]);
+  const accountIds = new Set(state.accounts.filter((a) => !skipped.has(a.id)).map((a) => a.id));
+  const nothing = !accountIds.size && !withRules;
+
+  const start = () => {
+    setMsg(null);
     setError(null);
+  };
+
+  const toggleAccount = (id: string, on: boolean) => {
+    const next = new Set(skipped);
+    if (on) next.delete(id);
+    else next.add(id);
+    setSkipped(next);
+  };
+
+  const pickFile = async (file: File) => {
+    start();
     try {
       const backup = parseBackup(await backupTextFromFile(await file.text()));
       setPending({ id: Date.now(), fileName: file.name, backup });
@@ -222,25 +183,31 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
     }
   };
 
-  const exportOpenable = async () => {
-    setError(null);
+  const exportFile = async () => {
+    start();
+    const now = new Date();
+    const file = createExport(state, { accountIds, rules: withRules }, now);
+    const name = backupFileName(file, now);
+    let html: string;
     try {
-      const now = new Date();
-      const html = openableHtml(await createDataLink(state, window.location.href, now), now);
-      download(html, 'text/html', backupFileName({ contents: 'all' }, now).replace(/\.json$/, '.html'));
-    } catch (e) {
-      setError(`Couldn't export: ${(e as Error).message}`);
+      html = openableHtml(await createDataLink(file, window.location.href), now);
+    } catch {
+      // Too much data for a link, or a browser that can't make one.
+      download(JSON.stringify(file, null, 1), 'application/json', name);
+      setMsg("Saved as a JSON file, which can't be opened directly. To load it, use Import exported file… here.");
+      return;
     }
+    download(html, 'text/html', name.replace(/\.json$/, '.html'));
   };
 
   const copyLink = async () => {
-    setError(null);
-    const link = createDataLink(state, window.location.href);
+    start();
+    const link = createDataLink(createExport(state, { accountIds, rules: withRules }), window.location.href);
     try {
       // Safari only allows copying during the tap itself, so it gets a promise rather than the finished link.
       const blob = link.then((l) => new Blob([l], { type: 'text/plain' }));
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
-      onMessage('Link copied. Opening it loads all your data, so treat it like the data itself.');
+      setMsg('Link copied. It contains the exported data itself, so only share it with people who should see it.');
     } catch (e) {
       // Prefer the reason the link couldn't be made over the clipboard's own error.
       const reason = await link.then(() => e as Error, (err: Error) => err);
@@ -249,46 +216,39 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
   };
 
   return (
-    <div className="backup">
+    <section className="card backup">
+      <h2>Export data</h2>
+      <p className="muted">Keep a backup, or open the file or link on another device to load your data there.</p>
+      <fieldset className="export-picks">
+        <legend>Include</legend>
+        <label>
+          <Input type="checkbox" checked={withRules} onChange={(e) => setWithRules(e.target.checked)} />
+          <span>Rules &amp; categories</span>
+        </label>
+        {state.accounts.map((a) => (
+          <label key={a.id}>
+            <Input type="checkbox" checked={accountIds.has(a.id)} onChange={(e) => toggleAccount(a.id, e.target.checked)} />
+            <span>
+              {a.name} <span className="small muted">{plural(counts.get(a.id) ?? 0, 'transaction')}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <div className="actions-row">
-        <button className="primary" onClick={exportOpenable}>
-          Export openable file
+        <button className="primary" disabled={nothing} onClick={exportFile}>
+          Download file
         </button>
-        <button className="secondary" onClick={copyLink}>
-          Copy link with data
-        </button>
-        <button className="secondary" onClick={() => downloadJson(createBackup(state))}>
-          Export everything (JSON)
-        </button>
-        <button
-          className="secondary"
-          disabled={state.accounts.length === 0}
-          aria-expanded={pickingAccounts}
-          aria-controls="account-export"
-          onClick={() => setPickingAccounts((v) => !v)}
-        >
-          Export selected accounts…
-        </button>
-        <button className="secondary" onClick={() => downloadJson(createBackup(state, 'rules'))}>
-          Export rules &amp; categories only
+        <button className="secondary" disabled={nothing} onClick={copyLink}>
+          Copy link
         </button>
         <label className="secondary file-btn">
-          Import backup…
+          Import exported file…
           <Input ref={fileInput} type="file" accept="application/json,.json,text/html,.html" onChange={(e) => e.target.files?.[0] && pickFile(e.target.files[0])} />
         </label>
       </div>
-      {pickingAccounts && state.accounts.length > 0 && <AccountExport state={state} onClose={() => setPickingAccounts(false)} />}
-      <p className="hint">
-        Open the <em>openable file</em> on any computer or phone and it goes to this site and loads all your data. If a phone shows a
-        preview instead, tap <em>Open my data</em>. The <em>link</em> does the same without a file. Both contain all your transactions,
-        and a browser that opens them may keep the link in its history, so only use them on devices you trust.
-      </p>
-      <p className="hint">
-        <em>Everything</em> includes accounts, transactions, import history, categories, rules and remembered CSV column layouts.{' '}
-        <em>Rules &amp; categories</em> is handy for copying your tagging setup to another browser without moving transactions.
-      </p>
 
       {error && <div className="banner error">{error}</div>}
+      {msg && <div className="banner info" role="status">{msg}</div>}
 
       {pending && (
         <RestorePreview
@@ -299,11 +259,11 @@ export function BackupPanel({ state, replaceState, onMessage }: Props) {
           onApply={(next, message) => {
             replaceState(next);
             setPending(null);
-            onMessage(message);
+            setMsg(message);
           }}
           onCancel={() => setPending(null)}
         />
       )}
-    </div>
+    </section>
   );
 }

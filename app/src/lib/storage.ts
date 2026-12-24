@@ -1,4 +1,4 @@
-import { get, set, del } from 'idb-keyval';
+import { get, set } from 'idb-keyval';
 import type { AppState, Category, ImportRecord } from '../types';
 import { tidyAccounts } from './accounts';
 import { normalizeRule } from './categorize';
@@ -60,7 +60,7 @@ type LegacyCategory = Category & { kind?: 'income' | 'expense' | 'transfer' };
 /**
  * Data saved before categories could be nested gets an "Expenses" parent holding
  * every expense category except taxes, so the diagram shows income → taxes /
- * expenses / saved. Users can rearrange or remove it under Categories & data.
+ * expenses / saved. Users can rearrange or remove it under Categories.
  */
 function addExpensesGroup(categories: LegacyCategory[]): LegacyCategory[] {
   if (categories.some((c) => c.parentId)) return categories;
@@ -105,10 +105,6 @@ export async function loadState(): Promise<AppState> {
 
 export async function saveState(state: AppState): Promise<void> {
   await set(KEY, state);
-}
-
-export async function clearState(): Promise<void> {
-  await del(KEY);
 }
 
 /** Ask the browser not to evict our IndexedDB data under storage pressure. */

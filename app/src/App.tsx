@@ -25,7 +25,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'rules', label: 'Rules' },
   { id: 'import', label: 'Import' },
   { id: 'retirement', label: 'Retirement' },
-  { id: 'settings', label: 'Categories & data' },
+  { id: 'settings', label: 'Categories' },
 ];
 
 const EMPTY_FILTER: TxFilter = { search: '', categoryId: '', accountId: '' };
@@ -141,9 +141,11 @@ export default function App() {
         }
         if (opened.kind === 'load') {
           setState(opened.state);
-          setLinkMsg({ text: `Loaded ${opened.transactions.toLocaleString()} transactions from your export. They're now saved in this browser.` });
+          const n = opened.state.transactions.length;
+          const what = n ? `${n.toLocaleString()} transaction${n === 1 ? '' : 's'}` : 'rules and categories';
+          setLinkMsg({ text: `Loaded ${what} from your export, now saved in this browser.` });
         }
-        if (stateRef.current!.transactions.length || opened.kind === 'load') showOverview();
+        if ((opened.kind === 'load' ? opened.state : stateRef.current!).transactions.length) showOverview();
       })
       .catch((e) => setLinkMsg({ text: `Couldn't load the data from this link: ${(e as Error).message}`, error: true }));
   }, [state, linkData]);
@@ -345,9 +347,9 @@ export default function App() {
           <TransactionsView state={state} categorized={categorized} matchedTransfers={matchedTransfers} update={update} filter={txFilter} setFilter={setTxFilter} />
         )}
         {tab === 'rules' && <RulesView state={state} categorized={categorized} update={update} onShowTransactions={showTransactions} />}
-        {tab === 'import' && <ImportView state={state} update={update} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}
+        {tab === 'import' && <ImportView state={state} update={update} replaceState={setState} onDone={() => setTab('dashboard')} onShowTransactions={showTransactions} />}
         {tab === 'retirement' && <RetirementView expenses={expenses} />}
-        {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} replaceState={setState} />}
+        {tab === 'settings' && <SettingsView state={state} categorized={categorized} update={update} />}
       </main>
     </div>
   );

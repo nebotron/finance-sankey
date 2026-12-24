@@ -597,7 +597,7 @@ button:disabled {
   padding: 0;
   list-style: none;
 }
-.restore-mode, .account-picks {
+.restore-mode, .export-picks {
   border: none;
   margin: 0;
   padding: 0;
@@ -605,10 +605,9 @@ button:disabled {
   flex-direction: column;
   gap: 8px;
 }
-.restore-mode legend, .account-picks legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
-.restore-mode label, .account-picks label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
-.restore-mode input, .account-picks input { margin-top: 3px; }
-.account-picks + .link-btn { margin-top: 8px; }
+.restore-mode legend, .export-picks legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.restore-mode label, .export-picks label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.restore-mode input, .export-picks input { margin-top: 3px; }
 .primary.danger-fill { background: var(--danger); }
 /* Clickable links */
 .link.clickable { cursor: pointer; }
@@ -710,13 +709,6 @@ details.card[open] summary { margin-bottom: 8px; }
   .fan-inner { fill-opacity: 0.5; background: color-mix(in srgb, var(--flow-income) 50%, transparent); }
 }
 
-.history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
 
 .table .parent-row td:first-child { font-weight: 600; }
 .parent-select { width: 12rem; }

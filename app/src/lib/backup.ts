@@ -5,17 +5,18 @@ import { normalizeRule } from './categorize';
 /**
  * Backup files are JSON with a small envelope around the app state:
  *
- *   { app: 'finance-sankey', format: 1, exportedAt, contents: 'all' | 'rules', partial?, data: { …AppState fields } }
+ *   { app: 'finance-sankey', format: 1, exportedAt, contents: 'all' | 'transactions' | 'rules', partial?, data: { …AppState fields } }
  *
  * `contents: 'rules'` files carry only categories and rules (for sharing a rule setup
- * or copying it to another browser without moving transactions). `partial: true` marks
- * an 'all' file that holds only some of the accounts. Files saved by
+ * or copying it to another browser without moving transactions), and
+ * `contents: 'transactions'` files carry everything but those. `partial: true` marks
+ * a file that holds only some of the accounts. Files saved by
  * earlier versions, which were the bare AppState, are still accepted.
  */
 export const BACKUP_APP = 'finance-sankey';
 export const BACKUP_FORMAT = 1;
 
-export type BackupContents = 'all' | 'rules';
+export type BackupContents = 'all' | 'transactions' | 'rules';
 
 export interface BackupFile {
   app: typeof BACKUP_APP;
@@ -56,32 +57,39 @@ export interface MergeSummary {
 }
 
 export function createBackup(state: AppState, contents: BackupContents = 'all', now = new Date()): BackupFile {
+  const { categories, rules, ...rest } = state;
   const data: Partial<AppState> =
-    contents === 'all'
-      ? { ...state }
-      : { version: state.version, categories: state.categories, rules: state.rules };
+    contents === 'all' ? { ...state } : contents === 'rules' ? { version: state.version, categories, rules } : rest;
   return { app: BACKUP_APP, format: BACKUP_FORMAT, exportedAt: now.toISOString(), contents, data };
 }
 
-/**
- * Backs up only the given accounts, with their transactions and import history.
- * Categories, rules and column layouts aren't tied to an account, so they're all
- * included; without them the transactions would lose their categories.
- */
-export function createAccountsBackup(state: AppState, accountIds: ReadonlySet<string>, now = new Date()): BackupFile {
-  const subset: AppState = {
-    ...state,
-    accounts: state.accounts.filter((a) => accountIds.has(a.id)),
-    transactions: state.transactions.filter((t) => accountIds.has(t.accountId)),
-    imports: state.imports.filter((r) => accountIds.has(r.accountId)),
-  };
-  const file = createBackup(subset, 'all', now);
-  return subset.accounts.length < state.accounts.length ? { ...file, partial: true } : file;
+export interface ExportChoice {
+  /** Accounts to include, with their transactions and import history. */
+  accountIds: ReadonlySet<string>;
+  /** Whether to include categories and rules. They aren't tied to an account, so it's all or none. */
+  rules: boolean;
+}
+
+/** Backs up only what was chosen. CSV column layouts come along with any account. */
+export function createExport(state: AppState, { accountIds, rules }: ExportChoice, now = new Date()): BackupFile {
+  const accounts = state.accounts.filter((a) => accountIds.has(a.id));
+  if (!accounts.length && rules) return createBackup(state, 'rules', now);
+  const partial = accounts.length < state.accounts.length;
+  const subset: AppState = partial
+    ? {
+        ...state,
+        accounts,
+        transactions: state.transactions.filter((t) => accountIds.has(t.accountId)),
+        imports: state.imports.filter((r) => accountIds.has(r.accountId)),
+      }
+    : state;
+  const file = createBackup(subset, rules ? 'all' : 'transactions', now);
+  return partial ? { ...file, partial: true } : file;
 }
 
 export function backupFileName({ contents, partial }: Pick<BackupFile, 'contents' | 'partial'>, now = new Date()): string {
   const day = now.toISOString().slice(0, 10);
-  const kind = contents === 'rules' ? 'rules' : partial ? 'accounts' : 'backup';
+  const kind = contents === 'rules' ? 'rules' : partial ? 'accounts' : contents === 'transactions' ? 'transactions' : 'backup';
   return `finance-sankey-${kind}-${day}.json`;
 }
 
@@ -183,8 +191,8 @@ export function parseBackup(text: string): ParsedBackup {
     }
     if (!isObj(json.data)) throw new Error('The backup file has no data.');
     data = json.data;
-    contents = json.contents === 'rules' ? 'rules' : 'all';
-    partial = contents === 'all' && json.partial === true;
+    contents = json.contents === 'rules' || json.contents === 'transactions' ? json.contents : 'all';
+    partial = contents !== 'rules' && json.partial === true;
     exportedAt = isStr(json.exportedAt) ? json.exportedAt : null;
   } else if (Array.isArray(json.transactions)) {
     // Bare AppState saved by earlier versions.
@@ -227,7 +235,8 @@ const ruleKey = (r: Rule) => `${r.pattern.trim().toLowerCase()}|${r.categoryId}`
  * Applies a parsed backup to the current state.
  *
  * - `replace`: the sections the backup contains replace the current ones. A rules-only
- *   backup replaces categories and rules and keeps accounts and transactions.
+ *   backup replaces categories and rules and keeps accounts and transactions; a
+ *   transactions-only backup does the opposite.
  * - `merge`: adds what's missing. Accounts, transactions and imports are matched by id;
  *   categories by id or, failing that, by the same name; rules by pattern
  *   and category. New rules go after the existing ones, so current
@@ -243,10 +252,15 @@ export function restoreBackup(current: AppState, backup: ParsedBackup, mode: Res
             accounts: backup.accounts,
             transactions: backup.transactions,
             imports: backup.imports,
-            categories: backup.categories,
-            rules: backup.rules,
+            categories: backup.contents === 'transactions' ? current.categories : backup.categories,
+            rules: backup.contents === 'transactions' ? current.rules : backup.rules,
             mappings: backup.mappings,
           };
+    if (backup.contents === 'transactions') {
+      // Categories set by hand may not exist here, since the file doesn't carry them.
+      const known = new Set(current.categories.map((c) => c.id));
+      base.transactions = base.transactions.map(({ override, ...t }) => (override && known.has(override) ? { ...t, override } : t));
+    }
     // Rules-only replace may drop categories that no longer exist; normalizeState restores
     // the built-in fallbacks and fills defaults if the backup had no categories.
     const state = normalizeState(base);

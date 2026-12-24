@@ -1,10 +1,10 @@
 import type { AppState } from '../types';
 import { tidyAccounts } from './accounts';
-import { createBackup, parseBackup, restoreBackup, type ParsedBackup } from './backup';
+import { parseBackup, restoreBackup, type BackupFile, type ParsedBackup } from './backup';
 import { emptyState } from './defaults';
 
 /**
- * Openable exports: a full backup packed into a link to this site, and an HTML file
+ * Openable exports: a backup packed into a link to this site, and an HTML file
  * that opens that link.
  *
  *   https://…/finance-sankey/#data=<base64url(deflate-raw(backup JSON))>
@@ -24,7 +24,7 @@ async function pipe(bytes: Uint8Array<ArrayBuffer>, through: CompressionStream |
 
 function requireCompression() {
   if (typeof CompressionStream === 'undefined') {
-    throw new Error('This browser is too old for openable files. Update it, or use the JSON backup instead.');
+    throw new Error('This browser is too old for links with data. Update it, or download a file instead.');
   }
 }
 
@@ -47,11 +47,11 @@ export async function unpackText(packed: string): Promise<string> {
   }
 }
 
-/** A link that opens the site at `siteUrl` and loads all of `state`. */
-export async function createDataLink(state: AppState, siteUrl: string, now = new Date()): Promise<string> {
-  const link = siteUrl.replace(/[?#].*$/, '') + LINK_KEY + (await packText(JSON.stringify(createBackup(state, 'all', now))));
+/** A link that opens the site at `siteUrl` and loads `file`. */
+export async function createDataLink(file: BackupFile, siteUrl: string): Promise<string> {
+  const link = siteUrl.replace(/[?#].*$/, '') + LINK_KEY + (await packText(JSON.stringify(file)));
   if (link.length > MAX_LINK_LENGTH) {
-    throw new Error('There is too much data to fit in an openable file. Use the JSON backup instead.');
+    throw new Error('There is too much data to fit in a link. Download a file instead.');
   }
   return link;
 }
@@ -113,7 +113,7 @@ export function isUntouched(state: AppState): boolean {
 }
 
 export type OpenedLink =
-  | { kind: 'load'; state: AppState; transactions: number }
+  | { kind: 'load'; state: AppState }
   | { kind: 'same' }
   | { kind: 'ask'; backup: ParsedBackup };
 
@@ -121,10 +121,10 @@ export type OpenedLink =
 export async function openDataLink(packed: string, getCurrent: () => AppState): Promise<OpenedLink> {
   const backup = parseBackup(await unpackText(packed));
   const current = getCurrent();
-  if (backup.contents === 'all' && !Object.keys(backup.invalid).length) {
+  if (!Object.keys(backup.invalid).length) {
     const state = tidyAccounts(restoreBackup(current, backup, 'replace').state);
     if (JSON.stringify(state) === JSON.stringify(current)) return { kind: 'same' };
-    if (isUntouched(current)) return { kind: 'load', state, transactions: state.transactions.length };
+    if (isUntouched(current)) return { kind: 'load', state };
   }
   return { kind: 'ask', backup };
 }
