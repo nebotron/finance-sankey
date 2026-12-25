@@ -4,9 +4,11 @@ import type { AppState, Transaction } from '../types';
 import type { Updater } from '../App';
 import type { Categorized } from '../lib/categorize';
 import { normalizePattern } from '../lib/categorize';
-import { UNCAT_EXPENSE, UNCAT_INCOME, uid } from '../lib/defaults';
+import { applyRule, type NewRule } from '../lib/applyRule';
+import { UNCAT_EXPENSE, UNCAT_INCOME } from '../lib/defaults';
 import { fmtMoneyExact, inRange } from '../lib/format';
 import { CategorySelect, categoryCreator } from './CategorySelect';
+import { ExtendLabel } from './ExtendLabel';
 import { descendantIds } from '../lib/hierarchy';
 import { usePersistentState } from '../lib/persist';
 import { matchesSearch } from '../lib/search';
@@ -52,17 +54,8 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
   const [clearOverrides, setClearOverrides] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
   const [sort, setSort] = usePersistentState<{ key: SortKey; dir: SortDir }>('tx-sort', { key: 'date', dir: 'desc' }, isSort);
-  const retagRef = useRef<HTMLDivElement>(null);
-
-  /** "no rule" → prefill the search with the whole description, lowercased, and jump to the tag-all panel. */
-  const startRuleFrom = (tx: Transaction) => {
-    setFilter({ ...filter, search: normalizePattern(tx.description.trim()) });
-    setLimit(PAGE);
-    requestAnimationFrame(() => {
-      retagRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      retagRef.current?.querySelector('select')?.focus();
-    });
-  };
+  /** The transaction last labeled by hand, while offering to extend its label to similar ones. */
+  const [extendId, setExtendId] = useState<string | null>(null);
 
   const accounts = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
   const categories = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
@@ -135,7 +128,8 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
   const total = rows.reduce((a, t) => a + t.amount, 0);
 
   /** Set (or with undefined, clear) the hand-picked category of one transaction. */
-  const setOverride = (tx: Transaction, categoryId: string | undefined) =>
+  const setOverride = (tx: Transaction, categoryId: string | undefined) => {
+    setExtendId(categoryId ? tx.id : null);
     update((s) => ({
       ...s,
       transactions: s.transactions.map((t) => {
@@ -145,6 +139,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         return rest;
       }),
     }));
+  };
 
   /** Set (or with an empty string, clear) the note on one transaction. */
   const setNote = (tx: Transaction, note: string) =>
@@ -159,33 +154,22 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
       }),
     }));
 
+  // Looked up fresh so the offer disappears if the label or transaction does.
+  const extendTx = extendId ? state.transactions.find((t) => t.id === extendId && t.override) : undefined;
+
+  const addRule = (rule: NewRule) => {
+    update((s) => applyRule(s, rule));
+    setExtendId(null);
+    setFlash(`Rule added: “${normalizePattern(rule.pattern.trim())}” → ${categories.get(rule.categoryId)?.name}. It takes priority over existing rules.`);
+    setTimeout(() => setFlash(null), 5000);
+  };
+
   const createRule = () => {
     if (!needle || !ruleCategory) return;
-    const ids = new Set(ruleMatches.map((t) => t.id));
-    const clear = clearOverrides && overriddenMatches > 0;
-    update((s) => ({
-      ...s,
-      rules: [
-        {
-          id: uid('rule'),
-          pattern: normalizePattern(filter.search.trim()),
-          categoryId: ruleCategory,
-        },
-        ...s.rules,
-      ],
-      transactions: clear
-        ? s.transactions.map((t) => {
-            if (!ids.has(t.id) || !t.override) return t;
-            const { override: _removed, ...rest } = t;
-            return rest;
-          })
-        : s.transactions,
-    }));
-    setFlash(`Rule added: “${filter.search.trim()}” → ${categories.get(ruleCategory)?.name}. It takes priority over existing rules.`);
+    addRule({ pattern: needle, categoryId: ruleCategory, relabel: clearOverrides });
     // Clear the search so the list shows what's left (e.g. the remaining uncategorized transactions).
     setFilter({ ...filter, search: '' });
     setRuleCategory('');
-    setTimeout(() => setFlash(null), 5000);
   };
 
   return (
@@ -257,7 +241,7 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
       </div>
 
       {needle && ruleMatches.length > 0 && (
-        <div className="retag card" ref={retagRef}>
+        <div className="retag card">
           <div className="retag-text">
             <strong>{ruleMatches.length}</strong> transaction{ruleMatches.length === 1 ? '' : 's'} with “{needle}” in the description
             {filter.accountId ? ' (in any account)' : ''}. Tag them all as
@@ -281,7 +265,6 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
           <div className="small muted retag-hint">Edit the search text above to widen or narrow the match.</div>
         </div>
       )}
-      {flash && <div className="banner success">{flash}</div>}
 
       <div className="table-meta">
         {rows.length} transactions · net {fmtMoneyExact(total)}
@@ -348,21 +331,31 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
                         className={c?.source === 'default' ? 'uncat' : undefined}
                       />
                       {c?.source === 'override' ? (
-                        <button className="tag manual" title="Category set by hand. Click to hand it back to the rules." onClick={() => setOverride(t, undefined)}>
-                          manual ✕
-                        </button>
+                        <span className="tag manual">
+                          <button title="Category set by hand. Click to apply it to similar transactions too." onClick={() => setExtendId(t.id)}>
+                            manual
+                          </button>
+                          <button
+                            title="Hand it back to the rules"
+                            aria-label={`Clear the category set by hand on ${t.description}`}
+                            onClick={() => setOverride(t, undefined)}
+                          >
+                            ✕
+                          </button>
+                        </span>
                       ) : rule ? (
                         <button
                           className="tag rule-tag"
-                          title={`Matched rule “${rule.pattern}”. Click to make a more specific rule from this transaction.`}
-                          onClick={() => startRuleFrom(t)}
+                          title={`Matched rule “${rule.pattern}”. Click to search for its text.`}
+                          onClick={() => {
+                            setFilter({ ...filter, search: rule.pattern });
+                            setLimit(PAGE);
+                          }}
                         >
                           “{rule.pattern}”
                         </button>
                       ) : (
-                        <button className="tag none add-rule" title="Create a rule from this description" onClick={() => startRuleFrom(t)}>
-                          no rule · add
-                        </button>
+                        <span className="tag none">no rule</span>
                       )}
                     </div>
                   </td>
@@ -376,6 +369,23 @@ export function TransactionsView({ state, categorized, matchedTransfers, update,
         <button className="secondary more" onClick={() => setLimit(limit + PAGE)}>
           Show more ({rows.length - limit} remaining)
         </button>
+      )}
+      {extendTx?.override ? (
+        <ExtendLabel
+          key={extendTx.id}
+          tx={extendTx}
+          categoryId={extendTx.override}
+          categoryName={categories.get(extendTx.override)?.name ?? 'this category'}
+          transactions={state.transactions}
+          onApply={addRule}
+          onClose={() => setExtendId(null)}
+        />
+      ) : (
+        flash && (
+          <div className="banner success toast" role="status">
+            {flash}
+          </div>
+        )
       )}
     </div>
   );

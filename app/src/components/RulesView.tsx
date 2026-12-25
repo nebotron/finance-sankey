@@ -67,7 +67,7 @@ export function RulesView({ state, categorized, update, onShowTransactions }: Pr
           Each rule tags transactions whose description <em>contains</em> the text (case-insensitive). Rules are checked top to bottom and
           the <strong>first match wins</strong>, so put specific patterns (“uber eats”) above general ones (“uber”). A category set by hand on a
           single transaction overrides all rules; anything else unmatched is “Uncategorized” or “Other income”. The quickest way to add a
-          rule is from the Transactions tab: search for text, or click “add rule” on a transaction.
+          rule is from the Transactions tab: pick a category for a transaction, then choose to apply it to everything that matches.
         </p>
         <div className="filters">
           <label className="field grow">

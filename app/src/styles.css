@@ -453,7 +453,10 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tag.manual { color: var(--accent); cursor: pointer; }
+.tag.manual { color: var(--accent); display: inline-flex; gap: 5px; }
+.tag.manual button { all: unset; cursor: pointer; }
+.tag.manual button:hover { text-decoration: underline; }
+.tag.manual button:focus-visible { outline: 2px solid var(--accent); border-radius: 2px; }
 .tag.none { font-style: italic; }
 
 .retag {
@@ -550,14 +553,6 @@ button:disabled {
   margin-bottom: 0;
 }
 
-.tag.add-rule {
-  cursor: pointer;
-  font-style: normal;
-}
-.tag.add-rule:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
 .retag-hint {
   flex-basis: 100%;
 }
@@ -813,3 +808,22 @@ input.findable-control:not(:focus):not(:placeholder-shown) { -webkit-text-fill-c
   white-space: nowrap;
 }
 .uncat-note .link-btn { font-size: inherit; }
+
+/* Offer to extend a hand-picked category, and rule confirmations: pinned to the window */
+.extend-label, .toast {
+  position: fixed;
+  z-index: 20;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
+  margin: 0;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+}
+.extend-label { display: flex; flex-direction: column; gap: 10px; border-color: var(--accent); }
+.extend-text { overflow-wrap: anywhere; }
+.extend-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.extend-row .findable { flex: 1 1 200px; }
+.extend-row .findable input { width: 100%; }
+/* Lets the last rows scroll clear of the pinned panel. */
+.transactions:has(.extend-label) { padding-bottom: 220px; }
